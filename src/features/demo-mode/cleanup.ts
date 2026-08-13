@@ -2,8 +2,26 @@ import { getDemoModeConfig } from '@/features/demo-mode/config';
 import { ensureSqlSchema, sql } from '@/features/persistence/sql-client';
 
 export type DemoCleanupResult =
-  | { cleaned: false; reason: 'demo-disabled' | 'already-cleaned-today' }
-  | { cleaned: true; reason: 'daily' | 'database-usage'; deletedSurveys: number; deletedUsageEvents: number; cutoff: string };
+  | {
+      cleaned: false;
+      reason:
+        | 'demo-disabled'
+        | 'already-cleaned-today'
+        | 'database-capacity-not-configured'
+        | 'below-cleanup-threshold'
+        | 'not-enough-surveys';
+      deletedUsageEvents: number;
+      cutoff: string;
+    }
+  | {
+      cleaned: true;
+      reason: 'database-capacity';
+      deletedSurveys: number;
+      deletedUsageEvents: number;
+      cutoff: string;
+      surveyCount: number;
+      databaseSizeBytes: number;
+    };
 
 const LAST_CLEANUP_KEY = 'last_cleanup_utc_day';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,20 +34,34 @@ function toCutoff(now: Date, ttlDays: number) {
   return new Date(now.getTime() - ttlDays * DAY_MS).toISOString();
 }
 
-async function isDatabaseNearUsageLimit(config: ReturnType<typeof getDemoModeConfig>) {
-  if (!config.dbMaxBytes) {
-    return false;
-  }
-
+async function getDatabaseSizeBytes() {
   const result = await sql<{ bytes: string | number }>('select pg_database_size(current_database()) as bytes');
   const bytes = Number(result.rows[0]?.bytes ?? 0);
-  return Number.isFinite(bytes) && bytes / config.dbMaxBytes >= config.dbUsageCleanupThreshold;
+  return Number.isFinite(bytes) ? bytes : null;
+}
+
+async function markCleanupCompleted(today: string, now: Date) {
+  await sql(
+    `
+      insert into wenjuan_demo_maintenance (key, value, updated_at)
+      values ($1, $2, $3::timestamptz)
+      on conflict (key) do update set
+        value = excluded.value,
+        updated_at = excluded.updated_at
+    `,
+    [LAST_CLEANUP_KEY, today, now.toISOString()]
+  );
 }
 
 export async function runDemoDataCleanupIfNeeded(now = new Date()): Promise<DemoCleanupResult> {
   const config = getDemoModeConfig();
   if (!config.enabled) {
-    return { cleaned: false, reason: 'demo-disabled' };
+    return {
+      cleaned: false,
+      reason: 'demo-disabled',
+      deletedUsageEvents: 0,
+      cutoff: toCutoff(now, config.dataTtlDays)
+    };
   }
 
   await ensureSqlSchema();
@@ -41,38 +73,87 @@ export async function runDemoDataCleanupIfNeeded(now = new Date()): Promise<Demo
   );
 
   const alreadyCleanedToday = previous.rows[0]?.value === today;
-  const nearDatabaseLimit = await isDatabaseNearUsageLimit(config);
-
-  if (alreadyCleanedToday && !nearDatabaseLimit) {
-    return { cleaned: false, reason: 'already-cleaned-today' };
-  }
 
   const cutoff = toCutoff(now, config.dataTtlDays);
-  const deletedSurveys = await sql<{ survey_id: string }>(
-    'delete from wenjuan_surveys where created_at < $1::timestamptz returning survey_id',
-    [cutoff]
-  );
+  if (alreadyCleanedToday) {
+    return { cleaned: false, reason: 'already-cleaned-today', deletedUsageEvents: 0, cutoff };
+  }
+
   const deletedUsageEvents = await sql(
     'delete from wenjuan_demo_usage_events where created_at < $1::timestamptz',
     [cutoff]
   );
 
-  await sql(
+  if (!config.dbMaxBytes) {
+    await markCleanupCompleted(today, now);
+    return {
+      cleaned: false,
+      reason: 'database-capacity-not-configured',
+      deletedUsageEvents: deletedUsageEvents.rowCount ?? 0,
+      cutoff
+    };
+  }
+
+  const databaseSizeBytes = await getDatabaseSizeBytes();
+  if (databaseSizeBytes === null || databaseSizeBytes / config.dbMaxBytes < config.dbUsageCleanupThreshold) {
+    await markCleanupCompleted(today, now);
+    return {
+      cleaned: false,
+      reason: 'below-cleanup-threshold',
+      deletedUsageEvents: deletedUsageEvents.rowCount ?? 0,
+      cutoff
+    };
+  }
+
+  const surveyCountResult = await sql<{ count: string | number }>('select count(*) as count from wenjuan_surveys');
+  const surveyCount = Number(surveyCountResult.rows[0]?.count ?? 0);
+  if (!Number.isFinite(surveyCount) || surveyCount <= config.minSurveysBeforeCleanup) {
+    await markCleanupCompleted(today, now);
+    return {
+      cleaned: false,
+      reason: 'not-enough-surveys',
+      deletedUsageEvents: deletedUsageEvents.rowCount ?? 0,
+      cutoff
+    };
+  }
+
+  const maxDeletable = Math.max(0, surveyCount - config.minSurveysToKeep);
+  if (maxDeletable === 0) {
+    await markCleanupCompleted(today, now);
+    return {
+      cleaned: false,
+      reason: 'not-enough-surveys',
+      deletedUsageEvents: deletedUsageEvents.rowCount ?? 0,
+      cutoff
+    };
+  }
+
+  const deleteCount = Math.min(maxDeletable, Math.max(1, Math.ceil(maxDeletable * config.cleanupBatchRatio)));
+  const candidates = await sql<{ survey_id: string }>(
     `
-      insert into wenjuan_demo_maintenance (key, value, updated_at)
-      values ($1, $2, $3::timestamptz)
-      on conflict (key) do update set
-        value = excluded.value,
-        updated_at = excluded.updated_at
+      select survey_id
+      from wenjuan_surveys
+      order by created_at asc, survey_id asc
+      limit $1
     `,
-    [LAST_CLEANUP_KEY, today, now.toISOString()]
+    [deleteCount]
   );
+  const candidateIds = candidates.rows.map((row) => row.survey_id);
+  const candidatePlaceholders = candidateIds.map((_, index) => `$${index + 1}`).join(', ');
+  const deletedSurveys = await sql<{ survey_id: string }>(
+    `delete from wenjuan_surveys where survey_id in (${candidatePlaceholders}) returning survey_id`,
+    candidateIds
+  );
+
+  await markCleanupCompleted(today, now);
 
   return {
     cleaned: true,
-    reason: nearDatabaseLimit ? 'database-usage' : 'daily',
+    reason: 'database-capacity',
     deletedSurveys: deletedSurveys.rowCount ?? deletedSurveys.rows.length,
     deletedUsageEvents: deletedUsageEvents.rowCount ?? 0,
-    cutoff
+    cutoff,
+    surveyCount,
+    databaseSizeBytes
   };
 }

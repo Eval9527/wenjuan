@@ -10,7 +10,10 @@ const DEMO_ENV_KEYS = [
   'WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP',
   'WENJUAN_DEMO_DATA_TTL_DAYS',
   'WENJUAN_DEMO_DB_USAGE_CLEANUP_THRESHOLD',
-  'WENJUAN_DEMO_DB_MAX_BYTES'
+  'WENJUAN_DEMO_DB_MAX_BYTES',
+  'WENJUAN_DEMO_MIN_SURVEYS_BEFORE_CLEANUP',
+  'WENJUAN_DEMO_MIN_SURVEYS_TO_KEEP',
+  'WENJUAN_DEMO_CLEANUP_BATCH_RATIO'
 ] as const;
 
 describe('demo mode config', () => {
@@ -29,7 +32,10 @@ describe('demo mode config', () => {
       submitHourlyLimitPerIp: 20,
       dataTtlDays: 7,
       dbUsageCleanupThreshold: 0.9,
-      dbMaxBytes: null
+      dbMaxBytes: null,
+      minSurveysBeforeCleanup: 50,
+      minSurveysToKeep: 20,
+      cleanupBatchRatio: 0.25
     });
     expect(() => getDatabaseConfig()).toThrow('DATABASE_URL is required for Wenjuan SQL storage');
   });
@@ -44,6 +50,9 @@ describe('demo mode config', () => {
     process.env.WENJUAN_DEMO_DATA_TTL_DAYS = '2';
     process.env.WENJUAN_DEMO_DB_USAGE_CLEANUP_THRESHOLD = '0.75';
     process.env.WENJUAN_DEMO_DB_MAX_BYTES = '500000000';
+    process.env.WENJUAN_DEMO_MIN_SURVEYS_BEFORE_CLEANUP = '10';
+    process.env.WENJUAN_DEMO_MIN_SURVEYS_TO_KEEP = '4';
+    process.env.WENJUAN_DEMO_CLEANUP_BATCH_RATIO = '0.5';
 
     expect(getDemoModeConfig()).toMatchObject({
       enabled: true,
@@ -53,7 +62,10 @@ describe('demo mode config', () => {
       submitHourlyLimitPerIp: 8,
       dataTtlDays: 2,
       dbUsageCleanupThreshold: 0.75,
-      dbMaxBytes: 500000000
+      dbMaxBytes: 500000000,
+      minSurveysBeforeCleanup: 10,
+      minSurveysToKeep: 4,
+      cleanupBatchRatio: 0.5
     });
     expect(getDatabaseConfig()).toEqual({
       databaseUrl: 'postgres://demo:demo@example.com:5432/wenjuan'

@@ -5,7 +5,14 @@ import { sql } from '@/features/persistence/sql-client';
 import { getLatestSurveyDraft, saveSurveyDraft } from '@/features/persistence/repository';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 
-const DEMO_ENV_KEYS = ['WENJUAN_DEMO_MODE', 'WENJUAN_DEMO_DATA_TTL_DAYS'] as const;
+const DEMO_ENV_KEYS = [
+  'WENJUAN_DEMO_MODE',
+  'WENJUAN_DEMO_DATA_TTL_DAYS',
+  'WENJUAN_DEMO_DB_MAX_BYTES',
+  'WENJUAN_DEMO_MIN_SURVEYS_BEFORE_CLEANUP',
+  'WENJUAN_DEMO_MIN_SURVEYS_TO_KEEP',
+  'WENJUAN_DEMO_CLEANUP_BATCH_RATIO'
+] as const;
 
 describe('demo data cleanup', () => {
   useSqlTestDatabase();
@@ -21,9 +28,8 @@ describe('demo data cleanup', () => {
     }
   });
 
-  it('removes expired demo surveys and usage events once per UTC day', async () => {
+  it('keeps old surveys when the database is below its capacity threshold', async () => {
     await saveSurveyDraft({ surveyId: 'old-survey', version: 1, document: createEmptySurvey({ id: 'old-survey' }) });
-    await saveSurveyDraft({ surveyId: 'fresh-survey', version: 1, document: createEmptySurvey({ id: 'fresh-survey' }) });
     await sql(
       `update wenjuan_surveys set created_at = $2::timestamptz, updated_at = $2::timestamptz where survey_id = $1`,
       ['old-survey', '2026-05-20T00:00:00.000Z']
@@ -40,29 +46,55 @@ describe('demo data cleanup', () => {
         'ai',
         'vis_fresh',
         'ip_fresh',
-        'fresh-survey',
+        'old-survey',
         '2026-05-22T00:00:00.000Z'
       ]
     );
 
+    process.env.WENJUAN_DEMO_DB_MAX_BYTES = '1000000000';
     const firstRun = await runDemoDataCleanupIfNeeded(new Date('2026-05-22T12:00:00.000Z'));
 
-    expect(firstRun).toMatchObject({ cleaned: true, deletedSurveys: 1, deletedUsageEvents: 1 });
-    expect(await getLatestSurveyDraft('old-survey')).toBeNull();
-    expect(await getLatestSurveyDraft('fresh-survey')).not.toBeNull();
+    expect(firstRun).toMatchObject({ cleaned: false, reason: 'below-cleanup-threshold', deletedUsageEvents: 1 });
+    expect(await getLatestSurveyDraft('old-survey')).not.toBeNull();
+  });
+
+  it('deletes the oldest batch only after capacity and survey-count thresholds are reached', async () => {
+    process.env.WENJUAN_DEMO_DB_MAX_BYTES = '500000000';
+    process.env.WENJUAN_DEMO_MIN_SURVEYS_BEFORE_CLEANUP = '2';
+    process.env.WENJUAN_DEMO_MIN_SURVEYS_TO_KEEP = '1';
+    process.env.WENJUAN_DEMO_CLEANUP_BATCH_RATIO = '0.5';
+
+    await saveSurveyDraft({ surveyId: 'old-survey', version: 1, document: createEmptySurvey({ id: 'old-survey' }) });
+    await saveSurveyDraft({ surveyId: 'middle-survey', version: 1, document: createEmptySurvey({ id: 'middle-survey' }) });
+    await saveSurveyDraft({ surveyId: 'fresh-survey', version: 1, document: createEmptySurvey({ id: 'fresh-survey' }) });
     await sql(
       `update wenjuan_surveys set created_at = $2::timestamptz, updated_at = $2::timestamptz where survey_id = $1`,
-      ['fresh-survey', '2026-05-20T00:00:00.000Z']
+      ['old-survey', '2026-05-20T00:00:00.000Z']
+    );
+    await sql(
+      `update wenjuan_surveys set created_at = $2::timestamptz, updated_at = $2::timestamptz where survey_id = $1`,
+      ['middle-survey', '2026-05-21T00:00:00.000Z']
     );
 
-    const secondRunSameDay = await runDemoDataCleanupIfNeeded(new Date('2026-05-22T13:00:00.000Z'));
+    const firstRun = await runDemoDataCleanupIfNeeded(new Date('2026-05-22T12:00:00.000Z'));
 
-    expect(secondRunSameDay).toMatchObject({ cleaned: false, reason: 'already-cleaned-today' });
+    expect(firstRun).toMatchObject({
+      cleaned: true,
+      reason: 'database-capacity',
+      deletedSurveys: 1,
+      surveyCount: 3,
+      databaseSizeBytes: 450000000
+    });
+    expect(await getLatestSurveyDraft('old-survey')).toBeNull();
+    expect(await getLatestSurveyDraft('middle-survey')).not.toBeNull();
     expect(await getLatestSurveyDraft('fresh-survey')).not.toBeNull();
 
-    const nextDayRun = await runDemoDataCleanupIfNeeded(new Date('2026-05-23T00:00:00.000Z'));
+    const secondRunSameDay = await runDemoDataCleanupIfNeeded(new Date('2026-05-22T13:00:00.000Z'));
+    expect(secondRunSameDay).toMatchObject({ cleaned: false, reason: 'already-cleaned-today' });
 
-    expect(nextDayRun).toMatchObject({ cleaned: true, deletedSurveys: 1 });
-    expect(await getLatestSurveyDraft('fresh-survey')).toBeNull();
+    const nextDayRun = await runDemoDataCleanupIfNeeded(new Date('2026-05-23T00:00:00.000Z'));
+    expect(nextDayRun).toMatchObject({ cleaned: false, reason: 'not-enough-surveys' });
+    expect(await getLatestSurveyDraft('middle-survey')).not.toBeNull();
+    expect(await getLatestSurveyDraft('fresh-survey')).not.toBeNull();
   });
 });

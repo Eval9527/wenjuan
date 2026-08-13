@@ -7,6 +7,9 @@ export type DemoModeConfig = {
   dataTtlDays: number;
   dbUsageCleanupThreshold: number;
   dbMaxBytes: number | null;
+  minSurveysBeforeCleanup: number;
+  minSurveysToKeep: number;
+  cleanupBatchRatio: number;
 };
 
 function parseBoolean(value: string | undefined) {
@@ -37,7 +40,10 @@ export function getDemoModeConfig(): DemoModeConfig {
     submitHourlyLimitPerIp: parsePositiveInteger(process.env.WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP, 20),
     dataTtlDays: parsePositiveInteger(process.env.WENJUAN_DEMO_DATA_TTL_DAYS, 7),
     dbUsageCleanupThreshold: parseRatio(process.env.WENJUAN_DEMO_DB_USAGE_CLEANUP_THRESHOLD, 0.9),
-    dbMaxBytes: parseOptionalPositiveInteger(process.env.WENJUAN_DEMO_DB_MAX_BYTES)
+    dbMaxBytes: parseOptionalPositiveInteger(process.env.WENJUAN_DEMO_DB_MAX_BYTES),
+    minSurveysBeforeCleanup: parsePositiveInteger(process.env.WENJUAN_DEMO_MIN_SURVEYS_BEFORE_CLEANUP, 50),
+    minSurveysToKeep: parsePositiveInteger(process.env.WENJUAN_DEMO_MIN_SURVEYS_TO_KEEP, 20),
+    cleanupBatchRatio: parseRatio(process.env.WENJUAN_DEMO_CLEANUP_BATCH_RATIO, 0.25)
   };
 }
 

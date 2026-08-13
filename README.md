@@ -17,7 +17,7 @@ Wenjuan 是一个基于 **Next.js 15 / React 19 / TypeScript / Tailwind CSS v4**
 - 问卷中心：`/surveys`
 - 项目功能展示页：`/showcase`
 
-公开 demo 只用于体验核心流程，请不要填写敏感信息；演示数据可能会定期清理。
+公开 demo 只用于体验核心流程，请不要填写敏感信息；当演示数据库接近容量上限时，系统会按问卷创建时间清理一批最早的问卷。
 
 ### 关于这个项目
 
@@ -95,6 +95,7 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DB_NAME?sslmode=require
 - 这是一个公开 demo，不是生产级 SaaS。
 - 自行部署时需要准备 Postgres-compatible 数据库。
 - 线上 AI provider 需要按模型清单自行配置环境变量。
+- 公开演示模式只在数据库接近配置的容量上限、且问卷数量超过保护阈值时清理最早问卷，不按固定天数删除问卷。
 - 免费数据库可能存在冷启动、暂停、存储或 compute 配额限制。
 
 ### 验证命令
@@ -122,7 +123,7 @@ Wenjuan is an AI-first low-code survey editor demo built with **Next.js 15, Reac
 - Survey center: `/surveys`
 - Visual project showcase: `/showcase`
 
-The public demo is for trying the core workflow only. Do not enter sensitive information; demo data may be cleaned up periodically.
+The public demo is for trying the core workflow only. Do not enter sensitive information; when the demo database approaches its configured capacity, the oldest surveys may be cleaned up in batches.
 
 ### About This Project
 
@@ -200,6 +201,7 @@ The app ensures the required SQL schema on first database access.
 - This is a public demo, not a production SaaS product.
 - Self-hosted deployments need a Postgres-compatible database.
 - Production AI providers require environment variables from the model catalog.
+- Public demo cleanup is capacity-based and also requires the survey count to exceed its protection threshold; surveys are not deleted on a fixed age timer.
 - Free database plans may have cold starts, pauses, storage limits, or compute limits.
 
 ### Verification
