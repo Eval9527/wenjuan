@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyOperation,
   applyOperations,
+  applySelectedOperations,
   diffSurveyDocuments,
   type SurveyOperation
 } from '@/features/editor-core/operations';
@@ -90,6 +91,30 @@ describe('applyOperation', () => {
 
     expect(result).toMatchObject({ ok: false, failedIndex: 1 });
     expect(ids(base)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('applySelectedOperations', () => {
+  const base = documentWith([input('a'), input('b')]);
+  const operations: SurveyOperation[] = [
+    { type: 'addBlock', block: input('x'), afterBlockId: 'a' },
+    { type: 'addBlock', block: input('y'), afterBlockId: 'x' },
+    { type: 'removeBlock', blockId: 'b' }
+  ];
+
+  it('applies everything when every operation is selected', () => {
+    const result = applySelectedOperations(base, operations, () => true);
+
+    expect(result.statuses).toEqual(['applied', 'applied', 'applied']);
+    expect(ids(result.document)).toEqual(['a', 'x', 'y']);
+  });
+
+  it('blocks operations that depended on a skipped one instead of failing the batch', () => {
+    const result = applySelectedOperations(base, operations, (index) => index !== 0);
+
+    expect(result.statuses).toEqual(['skipped', 'blocked', 'applied']);
+    expect(result.applied).toEqual([operations[2]]);
+    expect(ids(result.document)).toEqual(['a']);
   });
 });
 

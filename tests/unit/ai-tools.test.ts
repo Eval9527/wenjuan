@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { createToolCallInterpreter, surveyToolDefinitions } from '@/features/ai-assistant/tools';
+import { createEmptySurvey } from '@/features/survey-schema/factories';
+import type { SurveyDocument } from '@/features/survey-schema/schema';
+
+function baseDocument(): SurveyDocument {
+  return {
+    ...createEmptySurvey({ id: 'demo' }),
+    blocks: [
+      { id: 'title-1', type: 'title', label: '活动报名表', level: 1 },
+      { id: 'name', type: 'input', label: '姓名', placeholder: '请输入姓名' },
+      {
+        id: 'session',
+        type: 'singleChoice',
+        label: '参与场次',
+        options: [
+          { id: 'o1', text: '上午场' },
+          { id: 'o2', text: '下午场' }
+        ]
+      }
+    ]
+  };
+}
+
+describe('tool call interpreter', () => {
+  it('turns a batch of tool calls into operations on a working document', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+    const results = [
+      interpreter.interpret({ name: 'update_survey', args: { title: '线下活动报名' } }),
+      interpreter.interpret({ name: 'update_block', args: { blockId: 'name', required: true, placeholder: '' } }),
+      interpreter.interpret({
+        name: 'add_block',
+        args: { id: 'tmp-phone', type: 'input', label: '手机号', afterBlockId: 'name' }
+      }),
+      interpreter.interpret({
+        name: 'add_block',
+        args: { type: 'multiChoice', label: '感兴趣的主题', options: ['设计', '工程'], afterBlockId: 'tmp-phone' }
+      }),
+      interpreter.interpret({ name: 'move_block', args: { blockId: 'session', position: 'start' } }),
+      interpreter.interpret({ name: 'remove_block', args: { blockId: 'title-1' } })
+    ];
+
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(interpreter.operations.map((operation) => operation.type)).toEqual([
+      'updateSurvey',
+      'updateBlock',
+      'addBlock',
+      'addBlock',
+      'moveBlock',
+      'removeBlock'
+    ]);
+    expect(interpreter.document.title).toBe('线下活动报名');
+    expect(interpreter.document.blocks.map((block) => ('label' in block ? block.label : ''))).toEqual([
+      '参与场次',
+      '姓名',
+      '手机号',
+      '感兴趣的主题'
+    ]);
+    expect(interpreter.document.blocks[1]).toEqual({ id: 'name', type: 'input', label: '姓名', required: true });
+  });
+
+  it('keeps the ids of options whose text is unchanged', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+    interpreter.interpret({
+      name: 'update_block',
+      args: { blockId: 'session', options: ['下午场', '晚场', '上午场'] }
+    });
+
+    const block = interpreter.document.blocks[2];
+    expect(block.type === 'singleChoice' && block.options.map((option) => option.text)).toEqual(['下午场', '晚场', '上午场']);
+    expect(block.type === 'singleChoice' && [block.options[0].id, block.options[2].id]).toEqual(['o2', 'o1']);
+  });
+
+  it.each([
+    ['an unknown tool', { name: 'drop_everything', args: {} }],
+    ['malformed arguments', { name: 'add_block', args: undefined }],
+    ['a block that does not exist', { name: 'remove_block', args: { blockId: 'ghost' } }],
+    ['an anchor that does not exist', { name: 'add_block', args: { type: 'input', label: 'x', afterBlockId: 'ghost' } }],
+    ['a choice question without options', { name: 'add_block', args: { type: 'singleChoice', label: '性别' } }],
+    ['a field the block type does not have', { name: 'update_block', args: { blockId: 'name', options: ['a'] } }],
+    ['an empty label', { name: 'update_block', args: { blockId: 'name', label: '  ' } }],
+    ['a call that changes nothing', { name: 'update_block', args: { blockId: 'name', label: '姓名' } }]
+  ])('rejects %s and leaves the document untouched', (_, call) => {
+    const document = baseDocument();
+    const interpreter = createToolCallInterpreter(document);
+
+    expect(interpreter.interpret(call).ok).toBe(false);
+    expect(interpreter.document).toBe(document);
+    expect(interpreter.operations).toEqual([]);
+  });
+
+  it('continues with later calls after rejecting one', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+
+    expect(interpreter.interpret({ name: 'remove_block', args: { blockId: 'ghost' } }).ok).toBe(false);
+    expect(interpreter.interpret({ name: 'remove_block', args: { blockId: 'name' } }).ok).toBe(true);
+    expect(interpreter.document.blocks).toHaveLength(2);
+  });
+
+  it('declares every tool with an object parameter schema', () => {
+    expect(surveyToolDefinitions.map((tool) => tool.name)).toEqual([
+      'add_block',
+      'update_block',
+      'move_block',
+      'remove_block',
+      'update_survey'
+    ]);
+    expect(surveyToolDefinitions.every((tool) => tool.parameters.type === 'object')).toBe(true);
+  });
+});

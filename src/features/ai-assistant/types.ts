@@ -15,7 +15,9 @@ export const aiDraftChangeSetSchema = z.object({
   source: z.enum(['ai', 'builtin']).optional(),
   notice: z.string().min(1).optional(),
   modelAlias: z.string().min(1).optional(),
-  timedOutModels: z.array(z.string().min(1)).optional()
+  timedOutModels: z.array(z.string().min(1)).optional(),
+  // Tool calls the model made that could not be turned into a valid operation.
+  rejectedCount: z.number().int().nonnegative().optional()
 });
 
 export type ChangeOperation = z.infer<typeof changeOperationSchema>;

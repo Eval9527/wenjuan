@@ -206,6 +206,36 @@ export function applyOperations(document: SurveyDocument, operations: SurveyOper
   return { ok: true, document: current };
 }
 
+export type OperationSelectionStatus = 'applied' | 'skipped' | 'blocked';
+
+// Applies the operations a reviewer kept. An operation that depended on a skipped
+// one (for example "insert after" a block that was never added) is `blocked`
+// rather than failing the whole batch.
+export function applySelectedOperations(
+  document: SurveyDocument,
+  operations: SurveyOperation[],
+  isSelected: (index: number) => boolean
+) {
+  let current = document;
+  const applied: SurveyOperation[] = [];
+  const statuses = operations.map((operation, index): OperationSelectionStatus => {
+    if (!isSelected(index)) {
+      return 'skipped';
+    }
+
+    const result = applyOperation(current, operation);
+    if (!result.ok) {
+      return 'blocked';
+    }
+
+    current = result.document;
+    applied.push(operation);
+    return 'applied';
+  });
+
+  return { document: current, statuses, applied };
+}
+
 function valuesEqual(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }

@@ -1,0 +1,69 @@
+import { summarizeOperations } from './change-set';
+import { LocalAiError } from './local-ai';
+import type { AiModelCandidate } from './model-config';
+import { streamToolCalls } from './tool-stream';
+import { createToolCallInterpreter } from './tools';
+import { aiDraftChangeSetSchema, type AiDraftChangeSet } from './types';
+import type { SurveyOperation } from '@/features/editor-core/operations';
+import type { SurveyDocument } from '@/features/survey-schema/schema';
+
+export type AiProgressEvent =
+  | { type: 'operation'; operation: SurveyOperation }
+  | { type: 'rejected'; tool: string; error: string };
+
+// Runs one instruction against a tool-calling model: every tool call becomes an
+// operation as soon as it arrives, and the finished batch becomes the change set.
+export async function buildToolChangeSet({
+  prompt,
+  currentDocument,
+  candidate,
+  timeoutMs,
+  fetchImpl,
+  signal,
+  onEvent
+}: {
+  prompt: string;
+  currentDocument: SurveyDocument;
+  candidate: AiModelCandidate;
+  timeoutMs: number;
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+  onEvent?: (event: AiProgressEvent) => void;
+}): Promise<AiDraftChangeSet> {
+  const interpreter = createToolCallInterpreter(currentDocument);
+  let rejectedCount = 0;
+
+  for await (const call of streamToolCalls({ candidate, prompt, currentDocument, timeoutMs, fetchImpl, signal })) {
+    const result = interpreter.interpret(call);
+
+    if (result.ok) {
+      onEvent?.({ type: 'operation', operation: result.operation });
+    } else {
+      rejectedCount += 1;
+      onEvent?.({ type: 'rejected', tool: call.name, error: result.error });
+    }
+  }
+
+  if (interpreter.operations.length === 0) {
+    throw new LocalAiError('AI 没有生成任何可应用的问卷修改');
+  }
+
+  return aiDraftChangeSetSchema.parse({
+    id: `change-${crypto.randomUUID()}`,
+    basedOnVersion: currentDocument.meta.version,
+    userIntent: prompt,
+    summary: summarizeOperations(interpreter.operations),
+    operations: interpreter.operations,
+    nextDocument: {
+      ...interpreter.document,
+      meta: {
+        ...currentDocument.meta,
+        version: currentDocument.meta.version + 1,
+        updatedAt: new Date().toISOString()
+      }
+    },
+    ...(rejectedCount > 0
+      ? { rejectedCount, notice: `AI 给出的 ${rejectedCount} 条修改无效，已自动忽略。` }
+      : {})
+  });
+}

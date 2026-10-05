@@ -17,6 +17,7 @@ export type AiModelCandidate = {
   headers: Record<string, string>;
   model: string;
   primary: boolean;
+  toolCalling: boolean;
   autoTimeoutMs?: number;
   singleTimeoutMs?: number;
 };
@@ -52,6 +53,7 @@ function normalizeCatalogModel(model: AiModelCatalogModel) {
     id: model.id,
     alias: model.alias?.trim() || model.id,
     primary: model.primary === true,
+    toolCalling: model.toolCalling === true,
     timeoutMs: model.timeoutMs,
     autoTimeoutMs: model.autoTimeoutMs,
     singleTimeoutMs: model.singleTimeoutMs
@@ -93,6 +95,7 @@ export function getAiModelCandidates(env: NodeJS.ProcessEnv = process.env): AiMo
         headers,
         model: normalizedModel.id,
         primary: normalizedModel.primary,
+        toolCalling: normalizedModel.toolCalling,
         autoTimeoutMs: normalizeTimeouts(normalizedModel.autoTimeoutMs, normalizedModel.timeoutMs, provider.autoTimeoutMs, provider.timeoutMs),
         singleTimeoutMs: normalizeTimeouts(normalizedModel.singleTimeoutMs, normalizedModel.timeoutMs, provider.singleTimeoutMs, provider.timeoutMs)
       };

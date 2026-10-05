@@ -154,4 +154,32 @@ describe('editor store', () => {
 
     expect(store.getState().survey.blocks[0]).not.toHaveProperty('description');
   });
+
+  it('applies only the reviewed operations of an AI change set', () => {
+    const store = createEditorStore({ surveyId: 'demo' });
+    store.getState().addBlock({ type: 'input' });
+    const survey = store.getState().survey;
+    const blockId = survey.blocks[0].id;
+    const changeSet = {
+      id: 'change-1',
+      basedOnVersion: survey.meta.version,
+      userIntent: '调整问卷',
+      summary: '两条修改',
+      operations: [
+        { type: 'removeBlock' as const, blockId },
+        { type: 'updateSurvey' as const, changes: { title: '活动报名表' } }
+      ],
+      nextDocument: { ...survey, title: '活动报名表', blocks: [] }
+    };
+
+    store.getState().setPendingChangeSet(changeSet);
+    store.getState().applyPendingChangeSet([1]);
+
+    expect(store.getState().survey.title).toBe('活动报名表');
+    expect(store.getState().survey.blocks).toHaveLength(1);
+    expect(store.getState().pendingChangeSet).toBeNull();
+
+    store.getState().undo();
+    expect(store.getState().survey.title).toBe('未命名问卷');
+  });
 });

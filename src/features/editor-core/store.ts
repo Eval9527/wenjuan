@@ -3,7 +3,7 @@ import type { AiDraftChangeSet } from '@/features/ai-assistant/types';
 import { createBlock, createEmptySurvey } from '@/features/survey-schema/factories';
 import type { SurveyBlock, SurveyBlockType, SurveyDocument } from '@/features/survey-schema/schema';
 import { commitHistory, createHistoryState, redoHistory, type HistoryState, undoHistory } from './history';
-import { applyOperations, type SurveyOperation } from './operations';
+import { applyOperations, applySelectedOperations, type SurveyOperation } from './operations';
 
 export type PreviewMode = 'desktop' | 'mobile';
 
@@ -33,8 +33,10 @@ export type EditorStoreState = {
   setPreviewMode: (mode: PreviewMode) => void;
   setPendingChangeSet: (changeSet: AiDraftChangeSet | null) => void;
   discardPendingChangeSet: () => void;
-  applyPendingChangeSet: () => void;
-  applyChangeSet: (changeSet: AiDraftChangeSet) => void;
+  // Without `selectedIndexes` the whole change set is applied; with it, only the
+  // operations the reviewer kept.
+  applyPendingChangeSet: (selectedIndexes?: number[]) => void;
+  applyChangeSet: (changeSet: AiDraftChangeSet, selectedIndexes?: number[]) => void;
   undo: () => void;
   redo: () => void;
 };
@@ -166,15 +168,29 @@ export function createEditorStore({
     setPreviewMode: (mode) => set(() => ({ previewMode: mode })),
     setPendingChangeSet: (changeSet) => set(() => ({ pendingChangeSet: changeSet })),
     discardPendingChangeSet: () => set(() => ({ pendingChangeSet: null })),
-    applyChangeSet: (changeSet) => {
-      if (changeSet.basedOnVersion === get().survey.meta.version) {
-        get().dispatch(changeSet.operations, { selectBlockId: null });
+    applyChangeSet: (changeSet, selectedIndexes) => {
+      if (changeSet.basedOnVersion !== get().survey.meta.version) {
+        return;
       }
+
+      const selected = selectedIndexes ? new Set(selectedIndexes) : null;
+      const { applied } = applySelectedOperations(
+        get().survey,
+        changeSet.operations,
+        (index) => selected?.has(index) ?? true
+      );
+
+      if (applied.length === 0) {
+        set({ pendingChangeSet: null });
+        return;
+      }
+
+      get().dispatch(applied, { selectBlockId: null });
     },
-    applyPendingChangeSet: () => {
+    applyPendingChangeSet: (selectedIndexes) => {
       const changeSet = get().pendingChangeSet;
       if (changeSet) {
-        get().applyChangeSet(changeSet);
+        get().applyChangeSet(changeSet, selectedIndexes);
       }
     },
     undo: () =>

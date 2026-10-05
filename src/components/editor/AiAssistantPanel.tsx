@@ -1,8 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { aiDraftChangeSetSchema } from '@/features/ai-assistant/types';
-import { AiChangePreview } from './AiChangePreview';
+import {
+  aiDraftChangeSetSchema,
+  changeOperationSchema,
+  type AiDraftChangeSet,
+  type ChangeOperation
+} from '@/features/ai-assistant/types';
+import { AiChangePreview, blockDisplayText, describeOperationBriefly } from '@/components/editor/AiChangePreview';
 import { useEditorStore } from './editor-store-context';
 
 const QUICK_PROMPTS = [
@@ -134,6 +139,57 @@ async function readAiErrorMessage(response: Response) {
   return AI_GENERATION_ERROR_MESSAGE;
 }
 
+type ChangeSetStreamHandlers = {
+  onOperation: (operation: ChangeOperation) => void;
+  onRestart: () => void;
+};
+
+// The endpoint streams newline-delimited JSON events while a tool-calling model
+// works, and falls back to a single JSON change set otherwise.
+async function readChangeSetResponse(response: Response, handlers: ChangeSetStreamHandlers) {
+  if (!response.body || !response.headers.get('content-type')?.includes('ndjson')) {
+    return aiDraftChangeSetSchema.parse(await response.json());
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let changeSet: AiDraftChangeSet | null = null;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+
+    const lines = buffer.split('\n');
+    buffer = done ? '' : (lines.pop() ?? '');
+
+    for (const line of lines) {
+      if (!line.trim()) continue;
+
+      const event = JSON.parse(line);
+      if (event.type === 'operation') {
+        const operation = changeOperationSchema.safeParse(event.operation);
+        if (operation.success) handlers.onOperation(operation.data);
+      } else if (event.type === 'restart') {
+        handlers.onRestart();
+      } else if (event.type === 'done') {
+        changeSet = aiDraftChangeSetSchema.parse(event.changeSet);
+      } else if (event.type === 'error') {
+        const message = typeof event.error === 'string' ? event.error.trim() : '';
+        throw new AiRequestError(message && isSafeUserFacingAiError(message) ? message : AI_GENERATION_ERROR_MESSAGE);
+      }
+    }
+
+    if (done) break;
+  }
+
+  if (!changeSet) {
+    throw new AiRequestError(AI_GENERATION_ERROR_MESSAGE);
+  }
+
+  return changeSet;
+}
+
 function clearEditorUrlParams(paramNames: string[]) {
   if (typeof window === 'undefined' || !paramNames.length) {
     return;
@@ -178,6 +234,7 @@ export function AiAssistantPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [liveOperations, setLiveOperations] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<AiModelOptionsResponse | null>(null);
   const [modelSelection, setModelSelection] = useState('auto');
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -258,6 +315,9 @@ export function AiAssistantPanel({
     onGenerationStateChange?.(true);
     setError(null);
     setNotice(null);
+    setLiveOperations([]);
+
+    const blockLabels = new Map(survey.blocks.map((block) => [block.id, blockDisplayText(block)]));
 
     try {
       const response = await fetch('/api/ai/changes', {
@@ -265,7 +325,7 @@ export function AiAssistantPanel({
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ prompt: nextPrompt, currentDocument: survey, modelSelection }),
+        body: JSON.stringify({ prompt: nextPrompt, currentDocument: survey, modelSelection, stream: true }),
         signal: abortController.signal
       });
 
@@ -273,7 +333,16 @@ export function AiAssistantPanel({
         throw new AiRequestError(await readAiErrorMessage(response));
       }
 
-      const payload = aiDraftChangeSetSchema.parse(await response.json());
+      const payload = await readChangeSetResponse(response, {
+        onOperation: (operation) => {
+          if (operation.type === 'addBlock') {
+            blockLabels.set(operation.block.id, blockDisplayText(operation.block));
+          }
+          const description = describeOperationBriefly(operation, blockLabels);
+          setLiveOperations((current) => [...current, description]);
+        },
+        onRestart: () => setLiveOperations([])
+      });
       setNotice(payload.notice ?? null);
       if (survey.blocks.length === 0) {
         applyChangeSet(payload);
@@ -297,6 +366,7 @@ export function AiAssistantPanel({
         abortControllerRef.current = null;
       }
       setIsLoading(false);
+      setLiveOperations([]);
       onGenerationStateChange?.(false);
     }
   }
@@ -408,6 +478,16 @@ export function AiAssistantPanel({
             </p>
             <p className="m-0 text-xs leading-5 text-[#64748b]">如果觉得等太久，可以中断后换个说法再试。</p>
           </div>
+          {liveOperations.length ? (
+            <div className="space-y-1" data-testid="ai-live-operations">
+              <p className="m-0 text-xs font-[600] leading-5 text-[#334155]">AI 已给出 {liveOperations.length} 条修改</p>
+              <ol aria-label="AI 正在生成的修改" className="m-0 max-h-40 list-decimal overflow-auto pl-5 text-xs leading-5 text-[#475569]">
+                {liveOperations.map((description, index) => (
+                  <li key={`${index}-${description}`}>{description}</li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
           <button className="ui-btn ui-btn-secondary w-full" onClick={cancelGeneration} type="button">
             中断生成
           </button>

@@ -5,6 +5,9 @@ export type AiModelCatalogModel = {
   timeoutMs?: number;
   autoTimeoutMs?: number;
   singleTimeoutMs?: number;
+  // The model reliably supports streamed function calling, so it can emit editor
+  // operations directly. Models without it produce a whole draft that is diffed.
+  toolCalling?: boolean;
 };
 
 export type AiProviderApi = 'openai-completions' | 'google-generate-content';
@@ -33,7 +36,7 @@ export const aiModelCatalog = [
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     apiKeyEnv: 'WENJUAN_AI_GOOGLE_API_KEY',
     models: [
-      { id: 'gemini-3.1-flash-lite', alias: 'Gemini 3.1 Flash-Lite', primary: true }
+      { id: 'gemini-3.1-flash-lite', alias: 'Gemini 3.1 Flash-Lite', primary: true, toolCalling: true }
     ]
   },
   {
@@ -43,7 +46,7 @@ export const aiModelCatalog = [
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     apiKeyEnv: 'WENJUAN_AI_BIGMODEL_API_KEY',
     models: [
-      { id: 'glm-4-flash-250414', alias: 'GLM-4-Flash-250414' }
+      { id: 'glm-4-flash-250414', alias: 'GLM-4-Flash-250414', toolCalling: true }
     ]
   },
   {

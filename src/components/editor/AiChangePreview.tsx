@@ -1,6 +1,8 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import type { AiDraftChangeSet, ChangeOperation } from '@/features/ai-assistant/types';
+import { applySelectedOperations } from '@/features/editor-core/operations';
 import { blockRegistry } from '@/features/block-library/registry';
 import type { ChoiceOption, SurveyBlock, SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -22,7 +24,7 @@ function getOperationTone(operation: ChangeOperation): ChangeTone {
   }
 }
 
-function blockTypeLabel(type: SurveyBlock['type']) {
+export function blockTypeLabel(type: SurveyBlock['type']) {
   switch (type) {
     case 'title':
       return '标题';
@@ -39,7 +41,7 @@ function blockTypeLabel(type: SurveyBlock['type']) {
   }
 }
 
-function blockDisplayText(block: SurveyBlock | undefined) {
+export function blockDisplayText(block: SurveyBlock | undefined) {
   if (!block) {
     return '-';
   }
@@ -180,9 +182,27 @@ function getOperationPresentation({
 type Props = {
   changeSet: AiDraftChangeSet;
   currentDocument: SurveyDocument;
-  onApply: () => void;
+  onApply: (selectedIndexes: number[]) => void;
   onDiscard: () => void;
 };
+
+// One-line description of an operation, used while a suggestion is still streaming in.
+export function describeOperationBriefly(operation: ChangeOperation, blockLabels: Map<string, string>) {
+  switch (operation.type) {
+    case 'addBlock':
+      return `新增${blockTypeLabel(operation.block.type)} · ${blockDisplayText(operation.block)}`;
+    case 'removeBlock':
+      return `删除 · ${blockLabels.get(operation.blockId) ?? '题目'}`;
+    case 'moveBlock':
+      return `调整顺序 · ${blockLabels.get(operation.blockId) ?? '题目'}`;
+    case 'updateBlock':
+      return `修改 · ${blockLabels.get(operation.blockId) ?? '题目'}`;
+    case 'updateSurvey':
+      return '修改问卷设置';
+    default:
+      return operation satisfies never;
+  }
+}
 
 type ChangeHighlight = {
   badge: string;
@@ -257,7 +277,26 @@ function SuggestedCanvasPreview({
 }
 
 export function AiChangePreview({ changeSet, currentDocument, onApply, onDiscard }: Props) {
-  const changeHighlights = buildChangeHighlights(changeSet.operations);
+  const [deselected, setDeselected] = useState<ReadonlySet<number>>(new Set());
+  const selection = useMemo(
+    () => applySelectedOperations(currentDocument, changeSet.operations, (index) => !deselected.has(index)),
+    [changeSet.operations, currentDocument, deselected]
+  );
+  const appliedIndexes = selection.statuses.flatMap((status, index) => (status === 'applied' ? [index] : []));
+  const isPartial = appliedIndexes.length !== changeSet.operations.length;
+  // Reviewing a subset previews exactly that subset; the full set keeps the server's document.
+  const previewDocument = isPartial ? selection.document : changeSet.nextDocument;
+  const changeHighlights = buildChangeHighlights(appliedIndexes.map((index) => changeSet.operations[index]));
+
+  function toggleOperation(index: number) {
+    setDeselected((current) => {
+      const next = new Set(current);
+      if (!next.delete(index)) {
+        next.add(index);
+      }
+      return next;
+    });
+  }
 
   return (
     <section className="ai-change-preview">
@@ -266,6 +305,7 @@ export function AiChangePreview({ changeSet, currentDocument, onApply, onDiscard
         <strong className="text-[14px] text-[#334155]">{changeSet.summary}</strong>
         <div className="text-[13px] text-[#64748b]">用户意图：{changeSet.userIntent}</div>
         <div className="text-[13px] text-[#64748b]">建议操作数：{changeSet.operations.length}</div>
+        <div className="text-[13px] text-[#64748b]">取消勾选不想要的修改，右侧预览会同步更新。</div>
       </div>
 
       <div className="ai-change-preview__body" data-testid="ai-change-preview-body">
@@ -282,14 +322,27 @@ export function AiChangePreview({ changeSet, currentDocument, onApply, onDiscard
               return (
                 <article
                   key={`${operation.type}-${index}`}
-                  className="ai-change-preview__operation ui-panel p-3 flex flex-col gap-2"
+                  className={[
+                    'ai-change-preview__operation ui-panel p-3 flex flex-col gap-2',
+                    selection.statuses[index] === 'applied' ? '' : 'opacity-60'
+                  ].join(' ')}
+                  data-change-status={selection.statuses[index]}
                   data-change-tone={getOperationTone(operation)}
                   data-testid="ai-change-operation"
                 >
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <label className="flex cursor-pointer items-center gap-2 flex-wrap">
+                    <input
+                      aria-label={`应用这条修改：${presentation.badge} ${presentation.title}`}
+                      checked={!deselected.has(index)}
+                      onChange={() => toggleOperation(index)}
+                      type="checkbox"
+                    />
                     <span className="ui-chip">{presentation.badge}</span>
                     <strong className="text-[13px] text-[#1e293b]">{presentation.title}</strong>
-                  </div>
+                  </label>
+                  {selection.statuses[index] === 'blocked' ? (
+                    <p className="m-0 text-[12px] text-[#b54708]">这条修改依赖一条已取消的修改，不会被应用。</p>
+                  ) : null}
                   {presentation.details.length ? (
                     <ul className="m-0 pl-5 text-[13px] text-[#475569]">
                       {presentation.details.map((detail) => (
@@ -310,7 +363,7 @@ export function AiChangePreview({ changeSet, currentDocument, onApply, onDiscard
             data-preview-mode="desktop"
             data-testid="ai-preview-frame"
           >
-            <SuggestedCanvasPreview document={changeSet.nextDocument} highlights={changeHighlights} />
+            <SuggestedCanvasPreview document={previewDocument} highlights={changeHighlights} />
           </div>
         </div>
       </div>
@@ -318,8 +371,13 @@ export function AiChangePreview({ changeSet, currentDocument, onApply, onDiscard
         <button className="ui-btn ui-btn-secondary" onClick={onDiscard} type="button">
           放弃修改
         </button>
-        <button className="ui-btn ui-btn-primary" onClick={onApply} type="button">
-          应用修改
+        <button
+          className="ui-btn ui-btn-primary"
+          disabled={appliedIndexes.length === 0}
+          onClick={() => onApply(appliedIndexes)}
+          type="button"
+        >
+          {isPartial ? `应用所选修改（${appliedIndexes.length}）` : '应用修改'}
         </button>
       </div>
     </section>

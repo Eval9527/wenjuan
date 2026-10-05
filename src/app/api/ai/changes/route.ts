@@ -2,6 +2,7 @@ import { aiDraftChangeSetSchema, type AiDraftChangeSet } from '@/features/ai-ass
 import { buildLocalAiChangeSet, LocalAiError } from '@/features/ai-assistant/local-ai';
 import { getAiModelCandidates, type AiModelCandidate } from '@/features/ai-assistant/model-config';
 import { buildMockChangeSet } from '@/features/ai-assistant/mock-change-set';
+import { buildToolChangeSet, type AiProgressEvent } from '@/features/ai-assistant/tool-session';
 import { getDemoRequestContext, jsonWithDemoContext } from '@/features/demo-mode/http';
 import { assertAiQuota, DemoQuotaExceededError, recordAiUsage } from '@/features/demo-mode/quota';
 import { surveyDocumentSchema, type SurveyDocument } from '@/features/survey-schema/schema';
@@ -14,6 +15,16 @@ const SINGLE_TIMEOUT_ERROR_MESSAGE = '当前模型响应超时，可以切换到
 const AUTO_MODEL_TIMEOUT_MS = 30_000;
 const SINGLE_MODEL_TIMEOUT_MS = 60_000;
 const AUTO_MAX_MODEL_SWITCHES = 3;
+
+// Sent while a streamed request is running. `restart` tells the client to drop the
+// operations received so far because another model is taking over.
+type AiStreamEvent =
+  | AiProgressEvent
+  | { type: 'restart' }
+  | { type: 'done'; changeSet: AiDraftChangeSet }
+  | { type: 'error'; error: string; status: number; code?: string };
+
+type ProgressListener = (event: AiProgressEvent | { type: 'restart' }) => void;
 
 class AiRouteError extends Error {
   constructor(public status: number, public userMessage: string) {
@@ -53,32 +64,60 @@ async function callCandidate({
   currentDocument,
   candidate,
   timeoutMs,
-  signal
+  signal,
+  onEvent
 }: {
   prompt: string;
   currentDocument: SurveyDocument;
   candidate: AiModelCandidate;
   timeoutMs: number;
   signal: AbortSignal;
+  onEvent?: ProgressListener;
 }) {
-  const changeSet = await buildLocalAiChangeSet({ prompt, currentDocument, candidate, timeoutMs, signal });
-  if (!changeSet) {
-    throw new AiRouteError(502, GENERIC_AI_ERROR_MESSAGE);
+  if (!candidate.toolCalling) {
+    const changeSet = await buildLocalAiChangeSet({ prompt, currentDocument, candidate, timeoutMs, signal });
+    if (!changeSet) {
+      throw new AiRouteError(502, GENERIC_AI_ERROR_MESSAGE);
+    }
+
+    return changeSet;
   }
 
-  return changeSet;
+  let hasEmitted = false;
+
+  try {
+    return await buildToolChangeSet({
+      prompt,
+      currentDocument,
+      candidate,
+      timeoutMs,
+      signal,
+      onEvent: (event) => {
+        hasEmitted = true;
+        onEvent?.(event);
+      }
+    });
+  } catch (error) {
+    if (hasEmitted) {
+      onEvent?.({ type: 'restart' });
+    }
+
+    throw error;
+  }
 }
 
 async function buildExplicitModelChangeSet({
   prompt,
   currentDocument,
   candidate,
-  signal
+  signal,
+  onEvent
 }: {
   prompt: string;
   currentDocument: SurveyDocument;
   candidate: AiModelCandidate;
   signal: AbortSignal;
+  onEvent?: ProgressListener;
 }) {
   try {
     const changeSet = await callCandidate({
@@ -86,7 +125,8 @@ async function buildExplicitModelChangeSet({
       currentDocument,
       candidate,
       timeoutMs: candidate.singleTimeoutMs ?? SINGLE_MODEL_TIMEOUT_MS,
-      signal
+      signal,
+      onEvent
     });
     return attachAiMetadata(changeSet, candidate);
   } catch (error) {
@@ -110,12 +150,14 @@ async function buildAutoModelChangeSet({
   prompt,
   currentDocument,
   candidates,
-  signal
+  signal,
+  onEvent
 }: {
   prompt: string;
   currentDocument: SurveyDocument;
   candidates: AiModelCandidate[];
   signal: AbortSignal;
+  onEvent?: ProgressListener;
 }) {
   const timedOutModels: string[] = [];
   const attempts = candidates.slice(0, AUTO_MAX_MODEL_SWITCHES + 1);
@@ -128,7 +170,8 @@ async function buildAutoModelChangeSet({
         currentDocument,
         candidate,
         timeoutMs: candidate.autoTimeoutMs ?? AUTO_MODEL_TIMEOUT_MS,
-        signal
+        signal,
+        onEvent
       });
       return attachAiMetadata(changeSet, candidate, timedOutModels);
     } catch (error) {
@@ -160,12 +203,14 @@ async function buildAiChangeSet({
   prompt,
   currentDocument,
   modelSelection,
-  signal
+  signal,
+  onEvent
 }: {
   prompt: string;
   currentDocument: SurveyDocument;
   modelSelection: string;
   signal: AbortSignal;
+  onEvent?: ProgressListener;
 }) {
   const candidates = getAiModelCandidates();
 
@@ -175,7 +220,7 @@ async function buildAiChangeSet({
 
   const shouldUseAuto = candidates.length >= 2 && modelSelection === 'auto';
   if (shouldUseAuto) {
-    return buildAutoModelChangeSet({ prompt, currentDocument, candidates, signal });
+    return buildAutoModelChangeSet({ prompt, currentDocument, candidates, signal, onEvent });
   }
 
   const candidate = modelSelection === 'auto'
@@ -186,7 +231,25 @@ async function buildAiChangeSet({
     throw new AiRouteError(400, '请选择一个可用的 AI 模型。');
   }
 
-  return buildExplicitModelChangeSet({ prompt, currentDocument, candidate, signal });
+  return buildExplicitModelChangeSet({ prompt, currentDocument, candidate, signal, onEvent });
+}
+
+function toErrorPayload(error: unknown): { error: string; status: number; code?: string } | null {
+  if (error instanceof AiRouteError) {
+    return { error: error.userMessage, status: error.status };
+  }
+
+  if (error instanceof DemoQuotaExceededError) {
+    return { error: error.userMessage, status: error.status, code: error.code };
+  }
+
+  if (error instanceof LocalAiError) {
+    return error.code === 'timeout'
+      ? { error: SINGLE_TIMEOUT_ERROR_MESSAGE, status: 504 }
+      : { error: GENERIC_AI_ERROR_MESSAGE, status: 502 };
+  }
+
+  return null;
 }
 
 export async function POST(request: Request) {
@@ -196,10 +259,9 @@ export async function POST(request: Request) {
   const currentDocument: SurveyDocument = surveyDocumentSchema.parse(body.currentDocument);
   const modelSelection = parseModelSelection(body);
 
-  try {
+  async function run(onEvent?: ProgressListener): Promise<AiDraftChangeSet> {
     if (getAiModelCandidates().length === 0) {
-      const changeSet = buildFallbackChangeSet(prompt, currentDocument, BUILTIN_NO_MODEL_NOTICE);
-      return jsonWithDemoContext(aiDraftChangeSetSchema.parse(changeSet), undefined, demoContext);
+      return buildFallbackChangeSet(prompt, currentDocument, BUILTIN_NO_MODEL_NOTICE);
     }
 
     try {
@@ -208,14 +270,19 @@ export async function POST(request: Request) {
       }
     } catch (error) {
       if (error instanceof DemoQuotaExceededError && error.code === 'AI_DAILY_LIMIT') {
-        const changeSet = buildFallbackChangeSet(prompt, currentDocument, BUILTIN_QUOTA_NOTICE);
-        return jsonWithDemoContext(aiDraftChangeSetSchema.parse(changeSet), undefined, demoContext);
+        return buildFallbackChangeSet(prompt, currentDocument, BUILTIN_QUOTA_NOTICE);
       }
 
       throw error;
     }
 
-    const changeSet = await buildAiChangeSet({ prompt, currentDocument, modelSelection, signal: request.signal });
+    const changeSet = await buildAiChangeSet({
+      prompt,
+      currentDocument,
+      modelSelection,
+      signal: request.signal,
+      onEvent
+    });
 
     if (changeSet.source !== 'builtin' && demoContext) {
       await recordAiUsage({
@@ -225,24 +292,57 @@ export async function POST(request: Request) {
       });
     }
 
-    return jsonWithDemoContext(aiDraftChangeSetSchema.parse(changeSet), undefined, demoContext);
+    return changeSet;
+  }
+
+  if (body.stream === true) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: AiStreamEvent) => {
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          } catch {
+            // The client went away; the upstream request is aborted through request.signal.
+          }
+        };
+
+        try {
+          const changeSet = aiDraftChangeSetSchema.parse(await run(send));
+          send({ type: 'done', changeSet });
+        } catch (error) {
+          send({ type: 'error', ...(toErrorPayload(error) ?? { error: GENERIC_AI_ERROR_MESSAGE, status: 500 }) });
+        } finally {
+          try {
+            controller.close();
+          } catch {
+            // Already closed by a disconnect.
+          }
+        }
+      }
+    });
+    const headers = new Headers({
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Accel-Buffering': 'no'
+    });
+
+    if (demoContext?.setCookie) {
+      headers.append('Set-Cookie', demoContext.setCookie);
+    }
+
+    return new Response(stream, { headers });
+  }
+
+  try {
+    return jsonWithDemoContext(aiDraftChangeSetSchema.parse(await run()), undefined, demoContext);
   } catch (error) {
-    if (error instanceof AiRouteError) {
-      return jsonWithDemoContext({ error: error.userMessage }, { status: error.status }, demoContext);
+    const payload = toErrorPayload(error);
+    if (!payload) {
+      throw error;
     }
 
-    if (error instanceof DemoQuotaExceededError) {
-      return jsonWithDemoContext({ error: error.userMessage, code: error.code }, { status: error.status }, demoContext);
-    }
-
-    if (error instanceof LocalAiError) {
-      return jsonWithDemoContext(
-        { error: error.code === 'timeout' ? SINGLE_TIMEOUT_ERROR_MESSAGE : GENERIC_AI_ERROR_MESSAGE },
-        { status: error.code === 'timeout' ? 504 : 502 },
-        demoContext
-      );
-    }
-
-    throw error;
+    const { status, ...errorBody } = payload;
+    return jsonWithDemoContext(errorBody, { status }, demoContext);
   }
 }
