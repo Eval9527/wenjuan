@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import HomePage from '@/app/page';
 import { createEmptySurvey } from '@/features/survey-schema/factories';

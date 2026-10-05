@@ -49,12 +49,12 @@ describe('FillSurveyPage', () => {
     const initial = {
       ...createEmptySurvey({ id: 'demo' }),
       title: '活动报名表',
-      blocks: [{ id: 'title-1', type: 'title' as const, label: '活动报名表', level: 1 }]
+      blocks: [{ id: 'title-1', type: 'title' as const, label: '活动报名表', level: 1 as const }]
     };
     const updated = {
       ...initial,
       title: '新版活动报名表',
-      blocks: [{ id: 'title-1', type: 'title' as const, label: '新版活动报名表', level: 1 }],
+      blocks: [{ id: 'title-1', type: 'title' as const, label: '新版活动报名表', level: 1 as const }],
       meta: {
         ...initial.meta,
         version: 2
@@ -87,7 +87,7 @@ describe('FillSurveyPage', () => {
     const survey = {
       ...createEmptySurvey({ id: 'demo' }),
       title: '活动报名表',
-      blocks: [{ id: 'title-1', type: 'title' as const, label: '活动报名表', level: 1 }]
+      blocks: [{ id: 'title-1', type: 'title' as const, label: '活动报名表', level: 1 as const }]
     };
 
     await saveSurveyDraft({

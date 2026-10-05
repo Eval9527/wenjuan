@@ -44,7 +44,7 @@ describe('ai model config', () => {
     const candidates = getAiModelCandidates({
       WENJUAN_AI_GOOGLE_API_KEY: 'google-key',
       WENJUAN_AI_BIGMODEL_API_KEY: 'bigmodel-key'
-    });
+    } as unknown as NodeJS.ProcessEnv);
 
     expect(aiModelCatalog).toHaveLength(3);
     expect(candidates).toMatchObject([

@@ -117,7 +117,7 @@ describe('survey repository', () => {
       ...createEmptySurvey({ id: 'demo' }),
       title: '活动报名表',
       blocks: [
-        { id: 'title-1', type: 'title' as const, label: '活动报名表', level: 1 },
+        { id: 'title-1', type: 'title' as const, label: '活动报名表', level: 1 as const },
         { id: 'input-1', type: 'input' as const, label: '姓名', placeholder: '请输入姓名' }
       ]
     };

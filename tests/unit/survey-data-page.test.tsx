@@ -14,7 +14,7 @@ describe('SurveyDataPage', () => {
       ...createEmptySurvey({ id: 'demo' }),
       title: '睡眠质量调查',
       blocks: [
-        { id: 'title-1', type: 'title' as const, label: '睡眠质量调查', level: 1 },
+        { id: 'title-1', type: 'title' as const, label: '睡眠质量调查', level: 1 as const },
         { id: 'input-1', type: 'input' as const, label: '每天睡多久', placeholder: '例如 7 小时' },
         {
           id: 'single-1',

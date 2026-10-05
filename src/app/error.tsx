@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 export default function GlobalError({
   reset
 }: {
@@ -18,9 +20,9 @@ export default function GlobalError({
           <button className="ui-btn ui-btn-primary" type="button" onClick={reset}>
             重试加载
           </button>
-          <a className="ui-btn ui-btn-secondary" href="/">
+          <Link className="ui-btn ui-btn-secondary" href="/">
             返回工作台
-          </a>
+          </Link>
         </div>
       </section>
     </main>

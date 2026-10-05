@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import {
   DATABASE_UNAVAILABLE_MESSAGE,
   DATABASE_UNAVAILABLE_TITLE
@@ -33,9 +34,9 @@ export function DatabaseUnavailableNotice({
             刷新重试
           </a>
           {showHomeAction ? (
-            <a className="ui-btn ui-btn-secondary" href="/">
+            <Link className="ui-btn ui-btn-secondary" href="/">
               返回工作台
-            </a>
+            </Link>
           ) : null}
           {showShowcaseAction ? (
             <a className="ui-btn ui-btn-secondary" href="/showcase">

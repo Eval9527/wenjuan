@@ -36,7 +36,7 @@ describe('editor store', () => {
     expect(store.getState().selectedBlockId).toBe(block.id);
 
     store.getState().updateBlock(block.id, { label: '你对产品满意吗？' });
-    expect(store.getState().survey.blocks[0].label).toBe('你对产品满意吗？');
+    expect(store.getState().survey.blocks[0]).toMatchObject({ label: '你对产品满意吗？' });
 
     store.getState().removeBlock(block.id);
     expect(store.getState().survey.blocks).toHaveLength(0);
