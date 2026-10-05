@@ -153,7 +153,7 @@ export function createEditorStore({
       }
 
       const block: SurveyBlock = { ...source, id: `block-${crypto.randomUUID()}` };
-      if (block.type === 'singleChoice' || block.type === 'multiChoice') {
+      if ('options' in block) {
         block.options = block.options.map((option) => ({ ...option, id: `option-${crypto.randomUUID()}` }));
       }
 

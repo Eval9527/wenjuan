@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  blockDefinitions,
+  blockTypes,
+  getBlockDefinition,
+  getBlockDisplayText,
+  getBlockTypesWithField,
+  type BlockField
+} from '@/features/block-library/definitions';
 import { applyOperation, type SurveyOperation } from '@/features/editor-core/operations';
 import { surveyDocumentSchema, type ChoiceOption, type SurveyBlock, type SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -19,22 +27,33 @@ export type ToolCallResult =
   | { ok: true; operation: SurveyOperation }
   | { ok: false; error: string };
 
-const BLOCK_TYPES = ['title', 'paragraph', 'input', 'singleChoice', 'multiChoice'] as const;
+const BLOCK_TYPES = blockTypes as [SurveyBlock['type'], ...SurveyBlock['type'][]];
 
-const fieldProperties = {
-  label: { type: 'string', description: '题目标题；title 类型为标题文字。' },
-  content: { type: 'string', description: '仅 paragraph：段落正文。' },
-  level: { type: 'integer', description: '仅 title：标题层级，1、2 或 3。' },
-  align: { type: 'string', enum: ['left', 'center', 'right'], description: '仅 title / paragraph：对齐方式。' },
-  description: { type: 'string', description: '题目补充说明；传空字符串表示清除。' },
-  required: { type: 'boolean', description: '是否必填（input / singleChoice / multiChoice）。' },
-  placeholder: { type: 'string', description: '仅 input：占位提示；传空字符串表示清除。' },
+// What each field means to the model. Which block types accept it comes from the
+// block definitions, so a new block type shows up in the tools without edits here.
+const fieldSchemas: Record<BlockField, { schema: Record<string, unknown>; description: string }> = {
+  label: { schema: { type: 'string' }, description: '题目标题或标题文字。' },
+  content: { schema: { type: 'string' }, description: '正文内容。' },
+  level: { schema: { type: 'integer' }, description: '标题层级，1、2 或 3。' },
+  align: { schema: { type: 'string', enum: ['left', 'center', 'right'] }, description: '对齐方式。' },
+  description: { schema: { type: 'string' }, description: '题目补充说明；传空字符串表示清除。' },
+  required: { schema: { type: 'boolean' }, description: '是否必填。' },
+  placeholder: { schema: { type: 'string' }, description: '占位提示；传空字符串表示清除。' },
   options: {
-    type: 'array',
-    items: { type: 'string' },
-    description: '仅 singleChoice / multiChoice：完整的选项文字列表，会整体替换原有选项。'
+    schema: { type: 'array', items: { type: 'string' } },
+    description: '完整的选项文字列表，会整体替换原有选项。'
   }
-} as const;
+};
+
+const fieldProperties = Object.fromEntries(
+  (Object.keys(fieldSchemas) as BlockField[]).map((field) => [
+    field,
+    {
+      ...fieldSchemas[field].schema,
+      description: `${fieldSchemas[field].description}适用题型：${getBlockTypesWithField(field).join('、')}。`
+    }
+  ])
+);
 
 const positionProperties = {
   afterBlockId: { type: 'string', description: '放在这个题目之后，填它的 id。' },
@@ -106,7 +125,7 @@ export function buildToolSystemPrompt() {
     '只做用户要求的修改：不要改动、重排或删除指令没有提到的题目。',
     '如果指令提到的对象在 currentDocument 中不存在，就跳过那一部分，不要用别的题目代替，也不要为它新增题目；如果整条指令都没有可做的事，就不调用任何工具。',
     'currentDocument.blocks 按页面顺序排列，index 是从 1 开始的序号，“第一题”“最后一题”按它判断。引用已有题目时使用它的 id。',
-    '题型：title（页面里的标题块）、paragraph（说明段落）、input（填写题）、singleChoice（单选）、multiChoice（多选）。',
+    `题型：${blockTypes.map((type) => `${type}（${blockDefinitions[type].ai.description}）`).join('、')}。`,
     '问卷标题（update_survey 的 title）和页面顶部的标题块（type 为 title 的块）是两样东西；用户要求一起改时，两个都要改。',
     '修改选项时，options 要给出修改后的完整选项列表：增加一个选项 = 原有选项加上新选项。',
     '连续新增多个题目并要求相邻时，给前一个新题目设置临时 id，后一个用 afterBlockId 引用它。',
@@ -187,41 +206,16 @@ function buildOptions(options: Fields['options'], existing: ChoiceOption[] = [])
 }
 
 function buildNewBlock(id: string, args: z.infer<typeof toolArgSchemas.add_block>): SurveyBlock | string {
-  const description = text(args.description);
-  const question = {
-    ...(description ? { description } : {}),
-    ...(args.required ? { required: true } : {})
-  };
-
-  switch (args.type) {
-    case 'title': {
-      const label = text(args.label) ?? text(args.content);
-      return label ? { id, type: 'title', label, level: args.level ?? 1, align: args.align ?? 'center' } : '标题缺少文字';
-    }
-    case 'paragraph': {
-      const content = text(args.content) ?? text(args.label);
-      return content
-        ? { id, type: 'paragraph', content, ...(args.align ? { align: args.align } : {}) }
-        : '段落缺少正文';
-    }
-    case 'input': {
-      const label = text(args.label);
-      const placeholder = text(args.placeholder);
-      return label
-        ? { id, type: 'input', label, ...question, ...(placeholder ? { placeholder } : {}) }
-        : '填写题缺少标题';
-    }
-    case 'singleChoice':
-    case 'multiChoice': {
-      const label = text(args.label);
-      const options = buildOptions(args.options);
-      if (!label) return '选择题缺少标题';
-      if (!options.length) return '选择题缺少选项';
-      return { id, type: args.type, label, ...question, options };
-    }
-    default:
-      return args.type satisfies never;
-  }
+  return getBlockDefinition(args.type).ai.build(id, {
+    label: text(args.label),
+    content: text(args.content),
+    level: args.level,
+    align: args.align,
+    description: text(args.description),
+    required: args.required,
+    placeholder: text(args.placeholder),
+    options: buildOptions(args.options)
+  });
 }
 
 function buildChanges(block: SurveyBlock, args: Fields) {
@@ -248,6 +242,7 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
   let document = currentDocument;
   const operations: SurveyOperation[] = [];
   const temporaryIds = new Map<string, string>();
+  let lastAddedId: string | undefined;
 
   // Models sometimes refer to a block by its visible text instead of its id. That is
   // accepted when exactly one block has that text, since the intent is unambiguous.
@@ -261,9 +256,7 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
       return temporary;
     }
 
-    const byText = document.blocks.filter(
-      (block) => (block.type === 'paragraph' ? block.content : block.label) === reference.trim()
-    );
+    const byText = document.blocks.filter((block) => getBlockDisplayText(block) === reference.trim());
     return byText.length === 1 ? byText[0].id : undefined;
   }
 
@@ -273,7 +266,10 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
     movingBlockId?: string
   ): { afterBlockId?: string | null } | string {
     if (args.afterBlockId) {
-      const afterBlockId = resolveId(args.afterBlockId);
+      // When adding several blocks in a row, models tend to invent a handle for the
+      // block they just added without declaring it. Only a new block's position is
+      // ever guessed this way; edits, moves and removals need an exact reference.
+      const afterBlockId = resolveId(args.afterBlockId) ?? (movingBlockId ? undefined : lastAddedId);
       return afterBlockId ? { afterBlockId } : `找不到题目 ${args.afterBlockId}`;
     }
 
@@ -379,6 +375,9 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
 
       document = applied.document;
       operations.push(operation);
+      if (operation.type === 'addBlock') {
+        lastAddedId = operation.block.id;
+      }
       return { ok: true, operation };
     }
   };

@@ -1,3 +1,4 @@
+import { getAnswerKind } from '@/features/block-library/definitions';
 import type { SurveyResponseRecord } from '@/features/persistence/contracts';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -6,7 +7,7 @@ import type { SurveyDocument } from '@/features/survey-schema/schema';
 export function redactTextAnswers(document: SurveyDocument, responses: SurveyResponseRecord[]) {
   const choiceBlockIds = new Set(
     document.blocks
-      .filter((block) => block.type === 'singleChoice' || block.type === 'multiChoice')
+      .filter((block) => getAnswerKind(block) === 'single' || getAnswerKind(block) === 'multiple')
       .map((block) => block.id)
   );
 

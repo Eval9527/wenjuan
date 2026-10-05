@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
+import { blockDefinitions } from '@/features/block-library/definitions';
 import { getPageSurveyScope, resolveSurveyAccess } from '@/features/demo-mode/access';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
 import { getPublishedSurvey, listSurveyResponses } from '@/features/persistence/repository';
@@ -54,9 +55,7 @@ function formatSubmittedAt(value: string) {
 }
 
 function QuestionTypeBadge({ type }: { type: QuestionAnalytics['type'] }) {
-  const label = type === 'input' ? '填写题' : type === 'singleChoice' ? '单选题' : '多选题';
-
-  return <span className="ui-chip">{label}</span>;
+  return <span className="ui-chip">{blockDefinitions[type].questionName}</span>;
 }
 
 function ChoiceBar({

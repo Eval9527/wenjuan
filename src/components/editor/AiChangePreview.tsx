@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { AiDraftChangeSet, ChangeOperation } from '@/features/ai-assistant/types';
 import { applySelectedOperations } from '@/features/editor-core/operations';
+import { blockDefinitions, getBlockDisplayText } from '@/features/block-library/definitions';
 import { blockRegistry } from '@/features/block-library/registry';
 import type { ChoiceOption, SurveyBlock, SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -25,32 +26,11 @@ function getOperationTone(operation: ChangeOperation): ChangeTone {
 }
 
 export function blockTypeLabel(type: SurveyBlock['type']) {
-  switch (type) {
-    case 'title':
-      return '标题';
-    case 'paragraph':
-      return '段落';
-    case 'input':
-      return '填写框';
-    case 'singleChoice':
-      return '单选';
-    case 'multiChoice':
-      return '多选';
-    default:
-      return type satisfies never;
-  }
+  return blockDefinitions[type].name;
 }
 
 export function blockDisplayText(block: SurveyBlock | undefined) {
-  if (!block) {
-    return '-';
-  }
-
-  if (block.type === 'paragraph') {
-    return block.content.split(/\n/).find((line) => line.trim())?.trim() ?? '空段落';
-  }
-
-  return block.label;
+  return block ? getBlockDisplayText(block) : '-';
 }
 
 function formatBoolean(value: boolean | undefined) {

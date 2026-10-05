@@ -114,6 +114,24 @@ describe('tool call interpreter', () => {
     ]);
   });
 
+  it('places a new block after the previous new block when the model invents an undeclared handle', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+
+    interpreter.interpret({ name: 'add_block', args: { type: 'input', label: '公司', afterBlockId: 'name' } });
+    const second = interpreter.interpret({ name: 'add_block', args: { type: 'input', label: '职位', afterBlockId: 'company' } });
+
+    expect(second.ok).toBe(true);
+    expect(interpreter.document.blocks.map((block) => ('label' in block ? block.label : ''))).toEqual([
+      '活动报名表',
+      '姓名',
+      '公司',
+      '职位',
+      '参与场次'
+    ]);
+    expect(interpreter.interpret({ name: 'move_block', args: { blockId: 'session', afterBlockId: 'company' } }).ok).toBe(false);
+    expect(interpreter.interpret({ name: 'remove_block', args: { blockId: 'company' } }).ok).toBe(false);
+  });
+
   it('declares every tool with an object parameter schema', () => {
     expect(surveyToolDefinitions.map((tool) => tool.name)).toEqual([
       'update_block',

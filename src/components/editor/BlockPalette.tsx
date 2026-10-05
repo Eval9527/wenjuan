@@ -17,59 +17,19 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { resolveDragMove, restrictToVerticalTranslate } from '@/features/editor-core/drag-sort';
-import type { SurveyBlock, SurveyBlockType } from '@/features/survey-schema/schema';
+import { blockDefinitions, blockTypes, getBlockDisplayText } from '@/features/block-library/definitions';
+import type { SurveyBlock } from '@/features/survey-schema/schema';
 import { PALETTE_BLOCK_DRAG_TYPE } from './editor-dnd';
 import { useEditorStore } from './editor-store-context';
 import { useEffect, useRef, useState } from 'react';
 
-const groups: Array<{
-  title: string;
-  items: Array<{ label: string; hint: string; type: SurveyBlockType; icon: string }>;
-}> = [
-  {
-    title: '文本显示',
-    items: [
-      { label: '标题', hint: '添加一个 H1/H2/H3 标题块', type: 'title', icon: 'H1' },
-      { label: '段落', hint: '添加一段可多行输入的说明文字', type: 'paragraph', icon: 'P' }
-    ]
-  },
-  {
-    title: '用户输入',
-    items: [{ label: '填写框', hint: '允许用户输入一行文字', type: 'input', icon: 'T' }]
-  },
-  {
-    title: '用户选择',
-    items: [
-      { label: '单选', hint: '在多个选项中选择一个', type: 'singleChoice', icon: '◉' },
-      { label: '多选', hint: '在多个选项中选择多个', type: 'multiChoice', icon: '☑' }
-    ]
-  }
-];
-
-function getBlockTypeName(type: SurveyBlockType) {
-  switch (type) {
-    case 'title':
-      return '标题';
-    case 'paragraph':
-      return '段落';
-    case 'input':
-      return '输入';
-    case 'singleChoice':
-      return '单选';
-    case 'multiChoice':
-      return '多选';
-    default:
-      return type;
-  }
-}
-
-function getBlockDisplayLabel(block: SurveyBlock) {
-  if (block.type === 'paragraph') {
-    return block.content.split(/\n/).find((line) => line.trim())?.trim() ?? '段落';
-  }
-
-  return block.label;
-}
+// Palette groups in the order their first block type is declared.
+const groups = [...new Set(blockTypes.map((type) => blockDefinitions[type].palette.group))].map((title) => ({
+  title,
+  items: blockTypes
+    .filter((type) => blockDefinitions[type].palette.group === title)
+    .map((type) => ({ type, label: blockDefinitions[type].name, ...blockDefinitions[type].palette }))
+}));
 
 function SortableOutlineItem({
   block,
@@ -97,7 +57,7 @@ function SortableOutlineItem({
   } = useSortable({ id: block.id, disabled: readOnly });
 
   const isSelected = selectedBlockId === block.id;
-  const displayLabel = getBlockDisplayLabel(block);
+  const displayLabel = getBlockDisplayText(block);
 
   function setOutlineNode(node: HTMLDivElement | null) {
     setNodeRef(node);
@@ -143,7 +103,7 @@ function SortableOutlineItem({
         <span className="w-5 text-xs text-[#94a3b8] shrink-0">{index + 1}.</span>
         <span className="flex-1 text-left truncate">{displayLabel}</span>
         <span className="text-[11px] bg-white border border-[#e2e8f0] px-1.5 py-0.5 rounded text-[#64748b] shrink-0">
-          {getBlockTypeName(block.type)}
+          {blockDefinitions[block.type].name}
         </span>
       </button>
     </div>

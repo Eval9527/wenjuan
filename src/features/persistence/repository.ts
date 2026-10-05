@@ -45,7 +45,7 @@ function cloneBlock(block: SurveyBlock): SurveyBlock {
     id: `block-${randomUUID()}`
   };
 
-  if (cloned.type === 'singleChoice' || cloned.type === 'multiChoice') {
+  if ('options' in cloned) {
     return {
       ...cloned,
       options: cloned.options.map(cloneOption)

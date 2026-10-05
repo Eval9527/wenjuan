@@ -17,19 +17,12 @@ import {
   verticalListSortingStrategy
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { getBlockDisplayText } from '@/features/block-library/definitions';
 import { blockRegistry } from '@/features/block-library/registry';
 import { resolveDragMove, restrictToVerticalTranslate } from '@/features/editor-core/drag-sort';
 import type { SurveyBlock } from '@/features/survey-schema/schema';
 import { isPaletteBlockType, PALETTE_BLOCK_DRAG_TYPE } from './editor-dnd';
 import { useEditorStore } from './editor-store-context';
-
-function getBlockDisplayLabel(block: SurveyBlock) {
-  if (block.type === 'paragraph') {
-    return block.content.split(/\n/).find((line) => line.trim())?.trim() ?? '段落';
-  }
-
-  return block.label;
-}
 
 function EmptyCanvasState() {
   return (
@@ -78,7 +71,7 @@ function SortableCanvasBlockCard({
     isDragging
   } = useSortable({ id: block.id, disabled: readOnly });
   const isSelected = selectedBlockId === block.id;
-  const displayLabel = getBlockDisplayLabel(block);
+  const displayLabel = getBlockDisplayText(block);
 
   function setCanvasNode(node: HTMLElement | null) {
     setNodeRef(node);

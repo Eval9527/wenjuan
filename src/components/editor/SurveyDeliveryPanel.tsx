@@ -1,5 +1,6 @@
 'use client';
 
+import { getBlockDisplayText, isQuestionBlock } from '@/features/block-library/definitions';
 import { useEffect, useMemo, useState } from 'react';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
 import { useEditorStore } from './editor-store-context';
@@ -61,8 +62,8 @@ export function SurveyDeliveryPanel({
     () =>
       Object.fromEntries(
         surveyBlocks
-          .filter((block) => block.type === 'input' || block.type === 'singleChoice' || block.type === 'multiChoice')
-          .map((block) => [block.id, block.label])
+          .filter(isQuestionBlock)
+          .map((block) => [block.id, getBlockDisplayText(block)])
       ),
     [surveyBlocks]
   );

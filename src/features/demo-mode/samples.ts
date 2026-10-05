@@ -1,3 +1,4 @@
+import { getAnswerKind } from '@/features/block-library/definitions';
 import { getDemoModeConfig } from '@/features/demo-mode/config';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
 import {
@@ -63,14 +64,17 @@ function buildSeedAnswers(document: SurveyDocument, index: number) {
   const answers: Record<string, SurveyResponseValue> = {};
 
   for (const block of document.blocks) {
-    if (block.type === 'input') {
+    const kind = getAnswerKind(block);
+    const options = 'options' in block ? block.options : [];
+
+    if (kind === 'text') {
       answers[block.id] = `示例答复 ${index + 1}`;
-    } else if (block.type === 'singleChoice') {
+    } else if (kind === 'single') {
       // Squaring skews picks toward the first options so the charts are not flat.
-      answers[block.id] = block.options[Math.floor(random() ** 2 * block.options.length)].text;
-    } else if (block.type === 'multiChoice') {
-      const picked = block.options.filter(() => random() < 0.45).map((option) => option.text);
-      answers[block.id] = picked.length ? picked : [block.options[0].text];
+      answers[block.id] = options[Math.floor(random() ** 2 * options.length)].text;
+    } else if (kind === 'multiple') {
+      const picked = options.filter(() => random() < 0.45).map((option) => option.text);
+      answers[block.id] = picked.length ? picked : [options[0].text];
     }
   }
 

@@ -1,3 +1,4 @@
+import { getAnswerKind, getBlockDisplayText } from '@/features/block-library/definitions';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
 import type { MultiChoiceBlock, SingleChoiceBlock, SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -124,18 +125,13 @@ export function buildSurveyResponseAnalytics(
   return {
     responseCount: responses.length,
     questions: document.blocks.flatMap((block): QuestionAnalytics[] => {
-      switch (block.type) {
-        case 'input':
-          return [summarizeInput(block.id, block.label, responses)];
-        case 'singleChoice':
-        case 'multiChoice':
-          return [summarizeChoice(block, responses)];
-        case 'title':
-        case 'paragraph':
-          return [];
-        default:
-          return [];
+      const kind = getAnswerKind(block);
+
+      if (kind === 'text') {
+        return [summarizeInput(block.id, getBlockDisplayText(block), responses)];
       }
+
+      return kind !== 'none' && 'options' in block ? [summarizeChoice(block, responses)] : [];
     })
   };
 }
