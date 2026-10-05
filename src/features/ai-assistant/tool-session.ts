@@ -45,7 +45,7 @@ export async function buildToolChangeSet({
   }
 
   if (interpreter.operations.length === 0) {
-    throw new LocalAiError('AI 没有生成任何可应用的问卷修改');
+    throw new LocalAiError('AI 没有生成任何可应用的问卷修改', 'no-changes');
   }
 
   return aiDraftChangeSetSchema.parse({

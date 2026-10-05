@@ -37,18 +37,29 @@ const fieldProperties = {
 } as const;
 
 const positionProperties = {
-  afterBlockId: { type: 'string', description: '放在哪个题目之后，填该题目的 id。' },
-  position: { type: 'string', enum: ['start', 'end'], description: '没有 afterBlockId 时使用，默认 end。' }
+  afterBlockId: { type: 'string', description: '放在这个题目之后，填它的 id。' },
+  beforeBlockId: { type: 'string', description: '放在这个题目之前，填它的 id。' },
+  position: { type: 'string', enum: ['start', 'end'], description: '放到问卷最前或最后；不指定任何位置时默认 end。' }
 } as const;
 
 export const surveyToolDefinitions: ToolDefinition[] = [
   {
+    name: 'update_block',
+    description:
+      '修改一个已有题目的部分字段：改标题、设为必填或非必填、改占位提示、改说明、增减或替换选项都用这个工具。只传需要改的字段。不能修改题目类型。',
+    parameters: {
+      type: 'object',
+      properties: { blockId: { type: 'string', description: '要修改的题目 id。' }, ...fieldProperties },
+      required: ['blockId']
+    }
+  },
+  {
     name: 'add_block',
-    description: '新增一个题目或展示块。',
+    description: '新增一个原本不存在的题目或展示块。修改已有题目请用 update_block，不要用新增代替。',
     parameters: {
       type: 'object',
       properties: {
-        id: { type: 'string', description: '可选的临时 id，供本次后续调用引用这个新题目。' },
+        id: { type: 'string', description: '给新题目起的临时 id，本次后续调用可以用它引用这个新题目。' },
         type: { type: 'string', enum: [...BLOCK_TYPES] },
         ...fieldProperties,
         ...positionProperties
@@ -57,17 +68,8 @@ export const surveyToolDefinitions: ToolDefinition[] = [
     }
   },
   {
-    name: 'update_block',
-    description: '修改已有题目的部分字段，只传需要改的字段。不能修改题目类型。',
-    parameters: {
-      type: 'object',
-      properties: { blockId: { type: 'string' }, ...fieldProperties },
-      required: ['blockId']
-    }
-  },
-  {
     name: 'move_block',
-    description: '调整题目顺序。',
+    description: '调整一个已有题目的位置。',
     parameters: {
       type: 'object',
       properties: { blockId: { type: 'string' }, ...positionProperties },
@@ -76,7 +78,7 @@ export const surveyToolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'remove_block',
-    description: '删除一个题目。',
+    description: '删除一个已有题目。只在用户明确要求删除、并且该题目确实存在时使用。',
     parameters: {
       type: 'object',
       properties: { blockId: { type: 'string' } },
@@ -85,7 +87,7 @@ export const surveyToolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'update_survey',
-    description: '修改问卷级设置：问卷标题、问卷说明、提交按钮文案。',
+    description: '修改问卷级设置：问卷标题、问卷说明、提交按钮文案。它不会改动页面里的标题块。',
     parameters: {
       type: 'object',
       properties: {
@@ -100,12 +102,15 @@ export const surveyToolDefinitions: ToolDefinition[] = [
 export function buildToolSystemPrompt() {
   return [
     '你是 Wenjuan 问卷编辑器的问卷设计助手。',
-    '你只能通过调用工具来修改问卷。在一次回复中发出完成用户指令所需的全部工具调用，不要输出解释文字。',
+    '你只能通过调用工具来修改问卷：在一次回复中发出完成用户指令所需的全部工具调用。不要输出解释文字，也不要把修改内容写成 JSON 文本回复。',
     '只做用户要求的修改：不要改动、重排或删除指令没有提到的题目。',
-    '如果指令提到的对象在 currentDocument 中不存在，就跳过那一部分，不要用别的题目代替；remove_block 只能用于用户明确要求删除且确实存在的题目。',
-    '引用已有题目时使用 currentDocument 中的 id。新增题目需要被后续调用引用时，给它一个临时 id。',
-    '题型：title（标题）、paragraph（说明段落）、input（填写题）、singleChoice（单选）、multiChoice（多选）。',
-    '从空白问卷开始生成时：先用 update_survey 设置问卷标题，再按顺序 add_block，第一个块用 title。',
+    '如果指令提到的对象在 currentDocument 中不存在，就跳过那一部分，不要用别的题目代替，也不要为它新增题目；如果整条指令都没有可做的事，就不调用任何工具。',
+    'currentDocument.blocks 按页面顺序排列，index 是从 1 开始的序号，“第一题”“最后一题”按它判断。引用已有题目时使用它的 id。',
+    '题型：title（页面里的标题块）、paragraph（说明段落）、input（填写题）、singleChoice（单选）、multiChoice（多选）。',
+    '问卷标题（update_survey 的 title）和页面顶部的标题块（type 为 title 的块）是两样东西；用户要求一起改时，两个都要改。',
+    '修改选项时，options 要给出修改后的完整选项列表：增加一个选项 = 原有选项加上新选项。',
+    '连续新增多个题目并要求相邻时，给前一个新题目设置临时 id，后一个用 afterBlockId 引用它。',
+    '从空白问卷生成时，按这个顺序调用：update_survey 设置问卷标题 → add_block 新增一个 type 为 title 的标题块 → 依次 add_block 新增各个题目。',
     '文案使用自然、简短、明确的中文。选择题必须给出 options。'
   ].join('\n');
 }
@@ -117,9 +122,10 @@ export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocum
       title: currentDocument.title,
       ...(currentDocument.description ? { description: currentDocument.description } : {}),
       submitLabel: currentDocument.settings.submitLabel,
-      blocks: currentDocument.blocks.map((block) =>
-        'options' in block ? { ...block, options: block.options.map((option) => option.text) } : block
-      )
+      blocks: currentDocument.blocks.map((block, index) => ({
+        index: index + 1,
+        ...('options' in block ? { ...block, options: block.options.map((option) => option.text) } : block)
+      }))
     }
   });
 }
@@ -139,6 +145,7 @@ const fieldsSchema = z.object({
 
 const positionSchema = z.object({
   afterBlockId: z.string().optional(),
+  beforeBlockId: z.string().optional(),
   position: z.enum(['start', 'end']).optional()
 });
 
@@ -242,12 +249,41 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
   const operations: SurveyOperation[] = [];
   const temporaryIds = new Map<string, string>();
 
-  const resolveId = (id: string) => (document.blocks.some((block) => block.id === id) ? id : temporaryIds.get(id));
+  // Models sometimes refer to a block by its visible text instead of its id. That is
+  // accepted when exactly one block has that text, since the intent is unambiguous.
+  function resolveId(reference: string) {
+    if (document.blocks.some((block) => block.id === reference)) {
+      return reference;
+    }
 
-  function resolvePosition(args: z.infer<typeof positionSchema>): { afterBlockId?: string | null } | string {
+    const temporary = temporaryIds.get(reference);
+    if (temporary) {
+      return temporary;
+    }
+
+    const byText = document.blocks.filter(
+      (block) => (block.type === 'paragraph' ? block.content : block.label) === reference.trim()
+    );
+    return byText.length === 1 ? byText[0].id : undefined;
+  }
+
+  // An explicit neighbour wins over start/end, because models often send both.
+  function resolvePosition(
+    args: z.infer<typeof positionSchema>,
+    movingBlockId?: string
+  ): { afterBlockId?: string | null } | string {
     if (args.afterBlockId) {
       const afterBlockId = resolveId(args.afterBlockId);
       return afterBlockId ? { afterBlockId } : `找不到题目 ${args.afterBlockId}`;
+    }
+
+    if (args.beforeBlockId) {
+      const beforeBlockId = resolveId(args.beforeBlockId);
+      if (!beforeBlockId) return `找不到题目 ${args.beforeBlockId}`;
+
+      const others = document.blocks.filter((block) => block.id !== movingBlockId);
+      const index = others.findIndex((block) => block.id === beforeBlockId);
+      return { afterBlockId: index <= 0 ? null : others[index - 1].id };
     }
 
     return args.position === 'start' ? { afterBlockId: null } : {};
@@ -287,7 +323,7 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
         const blockId = resolveId(args.data.blockId);
         if (!blockId) return `找不到题目 ${args.data.blockId}`;
 
-        const position = resolvePosition(args.data);
+        const position = resolvePosition(args.data, blockId);
         return typeof position === 'string' ? position : { type: 'moveBlock', blockId, ...position };
       }
       case 'remove_block': {

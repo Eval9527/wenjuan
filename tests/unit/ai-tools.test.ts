@@ -97,10 +97,27 @@ describe('tool call interpreter', () => {
     expect(interpreter.document.blocks).toHaveLength(2);
   });
 
+  it('accepts a block referenced by its visible text and positions relative to a following block', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+
+    expect(interpreter.interpret({ name: 'add_block', args: { type: 'input', label: '公司', afterBlockId: '姓名' } }).ok).toBe(true);
+    expect(interpreter.interpret({ name: 'add_block', args: { type: 'input', label: '职位', afterBlockId: '公司' } }).ok).toBe(true);
+    expect(
+      interpreter.interpret({ name: 'move_block', args: { blockId: 'session', beforeBlockId: 'name', position: 'end' } }).ok
+    ).toBe(true);
+    expect(interpreter.document.blocks.map((block) => ('label' in block ? block.label : ''))).toEqual([
+      '活动报名表',
+      '参与场次',
+      '姓名',
+      '公司',
+      '职位'
+    ]);
+  });
+
   it('declares every tool with an object parameter schema', () => {
     expect(surveyToolDefinitions.map((tool) => tool.name)).toEqual([
-      'add_block',
       'update_block',
+      'add_block',
       'move_block',
       'remove_block',
       'update_survey'

@@ -147,7 +147,7 @@ type LocalAiConfig = AiModelCandidate & {
   debug: boolean;
 };
 
-export type LocalAiErrorCode = 'aborted' | 'timeout' | 'invalid-response' | 'upstream-error' | 'unknown';
+export type LocalAiErrorCode = 'aborted' | 'timeout' | 'invalid-response' | 'no-changes' | 'upstream-error' | 'unknown';
 
 export class LocalAiError extends Error {
   constructor(message: string, public code: LocalAiErrorCode = 'invalid-response') {
@@ -579,7 +579,7 @@ function buildChangeSetFromDraft(prompt: string, currentDocument: SurveyDocument
   }
 
   if (changeSet.operations.length === 0) {
-    throw new LocalAiError('本地 AI 没有生成任何可预览的问卷修改');
+    throw new LocalAiError('本地 AI 没有生成任何可预览的问卷修改', 'no-changes');
   }
 
   const parsedChangeSet = aiDraftChangeSetSchema.safeParse(changeSet);
