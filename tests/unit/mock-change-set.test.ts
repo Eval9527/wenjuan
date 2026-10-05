@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildMockChangeSet } from '@/features/ai-assistant/mock-change-set';
+import { applyOperations } from '@/features/editor-core/operations';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
 function createBaseDocument(): SurveyDocument {
@@ -54,14 +55,10 @@ describe('buildMockChangeSet', () => {
   it('updates the existing title block when the prompt asks to rename it', () => {
     const changeSet = buildMockChangeSet('把标题改成活动报名表', createBaseDocument());
 
-    expect(changeSet.operations).toHaveLength(1);
-    expect(changeSet.operations[0]).toEqual({
-      type: 'updateBlock',
-      blockId: 'title-1',
-      changes: {
-        label: '活动报名表'
-      }
-    });
+    expect(changeSet.operations).toEqual([
+      { type: 'updateSurvey', changes: { title: '活动报名表' } },
+      { type: 'updateBlock', blockId: 'title-1', changes: { label: '活动报名表' } }
+    ]);
     expect(changeSet.nextDocument.title).toBe('活动报名表');
     expect(changeSet.nextDocument.blocks[0]).toMatchObject({
       id: 'title-1',
@@ -78,7 +75,7 @@ describe('buildMockChangeSet', () => {
       label: '满意度调查',
       align: 'center'
     });
-    expect(changeSet.operations[0]).toMatchObject({
+    expect(changeSet.operations.find((operation) => operation.type === 'addBlock')).toMatchObject({
       type: 'addBlock',
       block: {
         type: 'title',
@@ -86,4 +83,15 @@ describe('buildMockChangeSet', () => {
       }
     });
   });
+
+  it.each(['增加一个手机号填写框', '把标题改成活动报名表', '删除最后一题', '加一道多选题', '生成一个满意度问卷'])(
+    'previews exactly what its operations produce for "%s"',
+    (prompt) => {
+      const current = createBaseDocument();
+      const changeSet = buildMockChangeSet(prompt, current);
+      const applied = applyOperations(current, changeSet.operations);
+
+      expect(applied.ok && { ...applied.document, meta: changeSet.nextDocument.meta }).toEqual(changeSet.nextDocument);
+    }
+  );
 });

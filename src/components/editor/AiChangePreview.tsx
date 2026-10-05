@@ -15,6 +15,7 @@ function getOperationTone(operation: ChangeOperation): ChangeTone {
     case 'moveBlock':
       return 'move';
     case 'updateBlock':
+    case 'updateSurvey':
       return 'update';
     default:
       return operation satisfies never;
@@ -149,6 +150,22 @@ function getOperationPresentation({
             : '题目顺序已调整'
         ]
       };
+    case 'updateSurvey':
+      return {
+        badge: '修改',
+        title: '问卷设置',
+        details: [
+          operation.changes.title !== undefined
+            ? `问卷标题：${currentDocument.title} → ${operation.changes.title}`
+            : null,
+          operation.changes.description !== undefined
+            ? `问卷说明：${currentDocument.description ?? '无'} → ${operation.changes.description ?? '无'}`
+            : null,
+          operation.changes.submitLabel !== undefined
+            ? `提交按钮：${currentDocument.settings.submitLabel} → ${operation.changes.submitLabel}`
+            : null
+        ].filter(Boolean) as string[]
+      };
     case 'updateBlock':
       return {
         badge: '修改',
@@ -176,7 +193,7 @@ function buildChangeHighlights(operations: ChangeOperation[]) {
   const highlights = new Map<string, ChangeHighlight>();
 
   operations.forEach((operation) => {
-    if (operation.type === 'removeBlock') {
+    if (operation.type === 'removeBlock' || operation.type === 'updateSurvey') {
       return;
     }
 

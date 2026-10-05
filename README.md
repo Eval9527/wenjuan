@@ -40,7 +40,7 @@ Wenjuan 是一个 AI-assisted / vibe coding 方式完成的公开 demo，目标�
 - React 19
 - TypeScript
 - Tailwind CSS v4
-- Zustand + Immer
+- Zustand
 - PostgreSQL / Supabase-compatible database
 - Vitest + Testing Library
 
@@ -146,7 +146,7 @@ Wenjuan is an AI-assisted / vibe coding public demo. It explores how AI generati
 - React 19
 - TypeScript
 - Tailwind CSS v4
-- Zustand + Immer
+- Zustand
 - PostgreSQL / Supabase-compatible database
 - Vitest + Testing Library
 

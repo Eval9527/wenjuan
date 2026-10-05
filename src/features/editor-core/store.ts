@@ -1,11 +1,17 @@
-import { produce } from 'immer';
 import { createStore } from 'zustand/vanilla';
 import type { AiDraftChangeSet } from '@/features/ai-assistant/types';
 import { createBlock, createEmptySurvey } from '@/features/survey-schema/factories';
 import type { SurveyBlock, SurveyBlockType, SurveyDocument } from '@/features/survey-schema/schema';
 import { commitHistory, createHistoryState, redoHistory, type HistoryState, undoHistory } from './history';
+import { applyOperations, type SurveyOperation } from './operations';
 
 export type PreviewMode = 'desktop' | 'mobile';
+
+export type DispatchOptions = {
+  // Edits sharing a key within a short window become one undo step.
+  coalesceKey?: string;
+  selectBlockId?: string | null;
+};
 
 export type EditorStoreState = {
   survey: SurveyDocument;
@@ -14,6 +20,9 @@ export type EditorStoreState = {
   pendingChangeSet: AiDraftChangeSet | null;
   canUndo: boolean;
   canRedo: boolean;
+  // The only way the document changes. Every action below is a thin wrapper that
+  // builds operations; a batch is one undo step and is applied atomically.
+  dispatch: (operations: SurveyOperation[], options?: DispatchOptions) => boolean;
   addBlock: (input: { type: SurveyBlockType; beforeBlockId?: string | null }) => void;
   updateSurveyTitle: (title: string) => void;
   updateBlock: (blockId: string, patch: Partial<SurveyBlock>) => void;
@@ -45,45 +54,20 @@ function bumpVersion(nextSurvey: SurveyDocument): SurveyDocument {
   };
 }
 
-function withCommittedSurvey(
-  state: InternalEditorState,
-  nextSurvey: SurveyDocument,
-  options?: { keepVersion?: boolean }
-) {
-  const surveyToCommit = options?.keepVersion ? nextSurvey : bumpVersion(nextSurvey);
-  const history = commitHistory(state.history, surveyToCommit);
+// Components position blocks as "before X" (drop targets); operations use "after X".
+function toAfterBlockId(blocks: SurveyBlock[], beforeBlockId: string | null | undefined, movingBlockId?: string) {
+  const others = blocks.filter((block) => block.id !== movingBlockId);
+  const targetIndex = beforeBlockId ? others.findIndex((block) => block.id === beforeBlockId) : -1;
 
-  return {
-    survey: history.present,
-    history,
-    canUndo: history.past.length > 0,
-    canRedo: history.future.length > 0,
-    pendingChangeSet: null
-  };
+  if (targetIndex === -1) {
+    return undefined;
+  }
+
+  return targetIndex === 0 ? null : others[targetIndex - 1].id;
 }
 
-function moveBlockInList(blocks: SurveyBlock[], blockId: string, targetBlockId?: string) {
-  const currentIndex = blocks.findIndex((block) => block.id === blockId);
-  if (currentIndex === -1) {
-    return blocks;
-  }
-
-  const nextBlocks = [...blocks];
-  const [activeBlock] = nextBlocks.splice(currentIndex, 1);
-
-  if (!targetBlockId) {
-    nextBlocks.push(activeBlock);
-    return nextBlocks;
-  }
-
-  const targetIndex = nextBlocks.findIndex((block) => block.id === targetBlockId);
-  if (targetIndex === -1) {
-    nextBlocks.push(activeBlock);
-    return nextBlocks;
-  }
-
-  nextBlocks.splice(targetIndex, 0, activeBlock);
-  return nextBlocks;
+function keepSelection(survey: SurveyDocument, selectedBlockId: string | null) {
+  return survey.blocks.some((block) => block.id === selectedBlockId) ? selectedBlockId : null;
 }
 
 export function createEditorStore({
@@ -105,138 +89,94 @@ export function createEditorStore({
     pendingChangeSet: null,
     canUndo: false,
     canRedo: false,
-    addBlock: ({ type, beforeBlockId }) =>
-      set((state) => {
-        const newBlock = createBlock(type);
-        const nextSurvey = produce(state.survey, (draft) => {
-          const targetIndex = beforeBlockId
-            ? draft.blocks.findIndex((block) => block.id === beforeBlockId)
-            : -1;
+    dispatch: (operations, options = {}) => {
+      const state = get();
+      const result = applyOperations(state.survey, operations);
 
-          if (targetIndex >= 0) {
-            draft.blocks.splice(targetIndex, 0, newBlock);
-            return;
-          }
+      if (!result.ok) {
+        return false;
+      }
 
-          draft.blocks.push(newBlock);
-        });
+      if (result.document === state.survey) {
+        return true;
+      }
 
-        return {
-          ...withCommittedSurvey(state, nextSurvey),
-          selectedBlockId: newBlock.id
-        };
-      }),
-    updateSurveyTitle: (title) =>
-      set((state) => {
-        const nextSurvey = {
-          ...state.survey,
-          title
-        };
-        return withCommittedSurvey(state, nextSurvey);
-      }),
-    updateBlock: (blockId, patch) =>
-      set((state) => {
-        const existingIndex = state.survey.blocks.findIndex((block) => block.id === blockId);
-        if (existingIndex === -1) {
-          return state;
-        }
+      const history = commitHistory(state.history, bumpVersion(result.document), {
+        coalesceKey: options.coalesceKey
+      });
 
-        const nextSurvey = produce(state.survey, (draft) => {
-          const current = draft.blocks[existingIndex];
-          draft.blocks[existingIndex] = {
-            ...current,
-            ...patch,
-            id: current.id,
-            type: current.type
-          } as SurveyBlock;
-        });
+      set({
+        survey: history.present,
+        history,
+        canUndo: history.past.length > 0,
+        canRedo: false,
+        pendingChangeSet: null,
+        selectedBlockId:
+          options.selectBlockId !== undefined
+            ? options.selectBlockId
+            : keepSelection(history.present, state.selectedBlockId)
+      });
 
-        return withCommittedSurvey(state, nextSurvey);
-      }),
-    removeBlock: (blockId) =>
-      set((state) => {
-        const existingIndex = state.survey.blocks.findIndex((block) => block.id === blockId);
-        if (existingIndex === -1) {
-          return state;
-        }
+      return true;
+    },
+    addBlock: ({ type, beforeBlockId }) => {
+      const block = createBlock(type);
 
-        const nextSurvey = produce(state.survey, (draft) => {
-          draft.blocks = draft.blocks.filter((block) => block.id !== blockId);
-        });
+      get().dispatch(
+        [{ type: 'addBlock', block, afterBlockId: toAfterBlockId(get().survey.blocks, beforeBlockId) }],
+        { selectBlockId: block.id }
+      );
+    },
+    updateSurveyTitle: (title) => {
+      get().dispatch([{ type: 'updateSurvey', changes: { title } }], { coalesceKey: 'survey:title' });
+    },
+    updateBlock: (blockId, patch) => {
+      const changes = Object.fromEntries(
+        Object.entries(patch)
+          .filter(([field]) => field !== 'id' && field !== 'type')
+          .map(([field, value]) => [field, value ?? null])
+      );
 
-        return {
-          ...withCommittedSurvey(state, nextSurvey),
-          selectedBlockId: state.selectedBlockId === blockId ? null : state.selectedBlockId
-        };
-      }),
-    duplicateBlock: (blockId) =>
-      set((state) => {
-        const existingIndex = state.survey.blocks.findIndex((block) => block.id === blockId);
-        if (existingIndex === -1) {
-          return state;
-        }
+      get().dispatch([{ type: 'updateBlock', blockId, changes }], {
+        coalesceKey: `block:${blockId}:${Object.keys(changes).sort().join(',')}`
+      });
+    },
+    removeBlock: (blockId) => {
+      get().dispatch([{ type: 'removeBlock', blockId }]);
+    },
+    duplicateBlock: (blockId) => {
+      const source = get().survey.blocks.find((block) => block.id === blockId);
+      if (!source) {
+        return;
+      }
 
-        const blockToCopy = state.survey.blocks[existingIndex];
-        const newBlock = JSON.parse(JSON.stringify(blockToCopy)) as SurveyBlock;
-        newBlock.id = `block-${crypto.randomUUID()}`;
+      const block: SurveyBlock = { ...source, id: `block-${crypto.randomUUID()}` };
+      if (block.type === 'singleChoice' || block.type === 'multiChoice') {
+        block.options = block.options.map((option) => ({ ...option, id: `option-${crypto.randomUUID()}` }));
+      }
 
-        if (newBlock.type === 'singleChoice' || newBlock.type === 'multiChoice') {
-          newBlock.options = newBlock.options.map(opt => ({
-            ...opt,
-            id: `option-${crypto.randomUUID()}`
-          }));
-        }
-
-        const nextSurvey = produce(state.survey, (draft) => {
-          draft.blocks.splice(existingIndex + 1, 0, newBlock);
-        });
-
-        return {
-          ...withCommittedSurvey(state, nextSurvey),
-          selectedBlockId: newBlock.id
-        };
-      }),
-    moveBlock: (blockId, targetBlockId) =>
-      set((state) => {
-        const nextBlocks = moveBlockInList(state.survey.blocks, blockId, targetBlockId);
-        if (nextBlocks === state.survey.blocks) {
-          return state;
-        }
-
-        const nextSurvey = {
-          ...state.survey,
-          blocks: nextBlocks
-        };
-
-        return withCommittedSurvey(state, nextSurvey);
-      }),
+      get().dispatch([{ type: 'addBlock', block, afterBlockId: blockId }], { selectBlockId: block.id });
+    },
+    moveBlock: (blockId, targetBlockId) => {
+      get().dispatch([
+        { type: 'moveBlock', blockId, afterBlockId: toAfterBlockId(get().survey.blocks, targetBlockId, blockId) }
+      ]);
+    },
     selectBlock: (blockId) => set(() => ({ selectedBlockId: blockId })),
     setPreviewMode: (mode) => set(() => ({ previewMode: mode })),
     setPendingChangeSet: (changeSet) => set(() => ({ pendingChangeSet: changeSet })),
     discardPendingChangeSet: () => set(() => ({ pendingChangeSet: null })),
-    applyChangeSet: (changeSet) =>
-      set((state) => {
-        if (changeSet.basedOnVersion !== state.survey.meta.version) {
-          return state;
-        }
-
-        return {
-          ...withCommittedSurvey(state, changeSet.nextDocument, { keepVersion: true }),
-          selectedBlockId: null
-        };
-      }),
-    applyPendingChangeSet: () =>
-      set((state) => {
-        const changeSet = state.pendingChangeSet;
-        if (!changeSet || changeSet.basedOnVersion !== state.survey.meta.version) {
-          return state;
-        }
-
-        return {
-          ...withCommittedSurvey(state, changeSet.nextDocument, { keepVersion: true }),
-          selectedBlockId: null
-        };
-      }),
+    applyChangeSet: (changeSet) => {
+      if (changeSet.basedOnVersion === get().survey.meta.version) {
+        get().dispatch(changeSet.operations, { selectBlockId: null });
+      }
+    },
+    applyPendingChangeSet: () => {
+      const changeSet = get().pendingChangeSet;
+      if (changeSet) {
+        get().applyChangeSet(changeSet);
+      }
+    },
     undo: () =>
       set((state) => {
         const history = undoHistory(state.history);
@@ -249,9 +189,7 @@ export function createEditorStore({
           survey: history.present,
           canUndo: history.past.length > 0,
           canRedo: history.future.length > 0,
-          selectedBlockId: history.present.blocks.some((block) => block.id === state.selectedBlockId)
-            ? state.selectedBlockId
-            : null
+          selectedBlockId: keepSelection(history.present, state.selectedBlockId)
         };
       }),
     redo: () =>
@@ -266,9 +204,7 @@ export function createEditorStore({
           survey: history.present,
           canUndo: history.past.length > 0,
           canRedo: history.future.length > 0,
-          selectedBlockId: history.present.blocks.some((block) => block.id === state.selectedBlockId)
-            ? state.selectedBlockId
-            : null
+          selectedBlockId: keepSelection(history.present, state.selectedBlockId)
         };
       })
   }));

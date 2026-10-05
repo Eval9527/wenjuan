@@ -1,3 +1,4 @@
+import { buildChangeSetFromTarget } from '@/features/ai-assistant/change-set';
 import { createBlock } from '@/features/survey-schema/factories';
 import type { SurveyBlock, SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -5,17 +6,8 @@ function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
 }
 
-function withNextMeta(currentDocument: SurveyDocument, blocks: SurveyBlock[], title = currentDocument.title): SurveyDocument {
-  return {
-    ...currentDocument,
-    title,
-    blocks,
-    meta: {
-      ...currentDocument.meta,
-      version: currentDocument.meta.version + 1,
-      updatedAt: new Date().toISOString()
-    }
-  };
+function withBlocks(currentDocument: SurveyDocument, blocks: SurveyBlock[], title = currentDocument.title): SurveyDocument {
+  return { ...currentDocument, title, blocks };
 }
 
 function extractRenamedTitle(prompt: string) {
@@ -25,7 +17,7 @@ function extractRenamedTitle(prompt: string) {
 
 function buildGeneratedSurvey(prompt: string, currentDocument: SurveyDocument) {
   const title = prompt.includes('满意') ? '满意度调查' : 'AI 生成问卷';
-  const nextDocument = withNextMeta(
+  const nextDocument = withBlocks(
     currentDocument,
     [
       {
@@ -48,17 +40,12 @@ function buildGeneratedSurvey(prompt: string, currentDocument: SurveyDocument) {
     title
   );
 
-  return {
-    id: createId('change'),
-    basedOnVersion: currentDocument.meta.version,
-    userIntent: prompt,
-    summary: `新增 ${nextDocument.blocks.length} 个题目`,
-    operations: nextDocument.blocks.map((block) => ({
-      type: 'addBlock' as const,
-      block
-    })),
-    nextDocument
-  };
+  return buildChangeSetFromTarget({
+    prompt,
+    currentDocument,
+    targetDocument: nextDocument,
+    summary: `新增 ${nextDocument.blocks.length} 个题目`
+  });
 }
 
 function buildTitleUpdate(prompt: string, currentDocument: SurveyDocument) {
@@ -71,22 +58,15 @@ function buildTitleUpdate(prompt: string, currentDocument: SurveyDocument) {
       label: title
     };
 
-    return {
-      id: createId('change'),
-      basedOnVersion: currentDocument.meta.version,
-      userIntent: prompt,
-      summary: '新增 1 个标题',
-      operations: [
-        {
-          type: 'addBlock' as const,
-          block
-        }
-      ],
-      nextDocument: withNextMeta(currentDocument, [block, ...currentDocument.blocks], title)
-    };
+    return buildChangeSetFromTarget({
+      prompt,
+      currentDocument,
+      targetDocument: withBlocks(currentDocument, [block, ...currentDocument.blocks], title),
+      summary: '新增 1 个标题'
+    });
   }
 
-  const nextDocument = withNextMeta(
+  const nextDocument = withBlocks(
     currentDocument,
     currentDocument.blocks.map((block) =>
       block.id === titleBlock.id
@@ -99,22 +79,12 @@ function buildTitleUpdate(prompt: string, currentDocument: SurveyDocument) {
     title
   );
 
-  return {
-    id: createId('change'),
-    basedOnVersion: currentDocument.meta.version,
-    userIntent: prompt,
-    summary: '修改 1 个标题',
-    operations: [
-      {
-        type: 'updateBlock' as const,
-        blockId: titleBlock.id,
-        changes: {
-          label: title
-        }
-      }
-    ],
-    nextDocument
-  };
+  return buildChangeSetFromTarget({
+    prompt,
+    currentDocument,
+    targetDocument: nextDocument,
+    summary: '修改 1 个标题'
+  });
 }
 
 function buildInputAddition(prompt: string, currentDocument: SurveyDocument) {
@@ -124,40 +94,26 @@ function buildInputAddition(prompt: string, currentDocument: SurveyDocument) {
     label,
     placeholder: `请输入${label}`
   };
-  const nextDocument = withNextMeta(currentDocument, [...currentDocument.blocks, block]);
+  const nextDocument = withBlocks(currentDocument, [...currentDocument.blocks, block]);
 
-  return {
-    id: createId('change'),
-    basedOnVersion: currentDocument.meta.version,
-    userIntent: prompt,
-    summary: `新增 1 个${label}填写题`,
-    operations: [
-      {
-        type: 'addBlock' as const,
-        block
-      }
-    ],
-    nextDocument
-  };
+  return buildChangeSetFromTarget({
+    prompt,
+    currentDocument,
+    targetDocument: nextDocument,
+    summary: `新增 1 个${label}填写题`
+  });
 }
 
 function buildChoiceAddition(prompt: string, currentDocument: SurveyDocument, type: 'singleChoice' | 'multiChoice') {
   const block = createBlock(type);
-  const nextDocument = withNextMeta(currentDocument, [...currentDocument.blocks, block]);
+  const nextDocument = withBlocks(currentDocument, [...currentDocument.blocks, block]);
 
-  return {
-    id: createId('change'),
-    basedOnVersion: currentDocument.meta.version,
-    userIntent: prompt,
-    summary: `新增 1 个${type === 'singleChoice' ? '单选' : '多选'}题`,
-    operations: [
-      {
-        type: 'addBlock' as const,
-        block
-      }
-    ],
-    nextDocument
-  };
+  return buildChangeSetFromTarget({
+    prompt,
+    currentDocument,
+    targetDocument: nextDocument,
+    summary: `新增 1 个${type === 'singleChoice' ? '单选' : '多选'}题`
+  });
 }
 
 function buildRemoveLastBlock(prompt: string, currentDocument: SurveyDocument) {
@@ -167,24 +123,17 @@ function buildRemoveLastBlock(prompt: string, currentDocument: SurveyDocument) {
     return buildGeneratedSurvey(prompt, currentDocument);
   }
 
-  const nextDocument = withNextMeta(
+  const nextDocument = withBlocks(
     currentDocument,
     currentDocument.blocks.filter((block) => block.id !== targetBlock.id)
   );
 
-  return {
-    id: createId('change'),
-    basedOnVersion: currentDocument.meta.version,
-    userIntent: prompt,
-    summary: '删除 1 个题目',
-    operations: [
-      {
-        type: 'removeBlock' as const,
-        blockId: targetBlock.id
-      }
-    ],
-    nextDocument
-  };
+  return buildChangeSetFromTarget({
+    prompt,
+    currentDocument,
+    targetDocument: nextDocument,
+    summary: '删除 1 个题目'
+  });
 }
 
 export function buildMockChangeSet(prompt: string, currentDocument: SurveyDocument) {

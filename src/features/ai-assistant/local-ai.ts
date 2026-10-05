@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { aiDraftChangeSetSchema, type AiDraftChangeSet, type ChangeOperation } from './types';
+import { buildChangeSetFromTarget } from './change-set';
+import { aiDraftChangeSetSchema, type AiDraftChangeSet } from './types';
 import { getAiModelCandidates, type AiModelCandidate } from './model-config';
 import {
   surveyDocumentSchema,
@@ -562,110 +563,26 @@ function normalizeDraftDocument(draft: AiSurveyDraft, currentDocument: SurveyDoc
   return parsedDocument.data;
 }
 
-function valuesEqual(left: unknown, right: unknown) {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function buildChangedFields(currentBlock: SurveyBlock, nextBlock: SurveyBlock) {
-  const changes: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(nextBlock)) {
-    if (key === 'id' || key === 'type') {
-      continue;
-    }
-
-    if (!valuesEqual((currentBlock as unknown as Record<string, unknown>)[key], value)) {
-      changes[key] = value;
-    }
-  }
-
-  return changes;
-}
-
-function buildOperations(currentDocument: SurveyDocument, nextDocument: SurveyDocument): ChangeOperation[] {
-  const operations: ChangeOperation[] = [];
-  const currentBlocksById = new Map(currentDocument.blocks.map((block) => [block.id, block]));
-  const nextBlocksById = new Map(nextDocument.blocks.map((block) => [block.id, block]));
-
-  for (const block of currentDocument.blocks) {
-    if (!nextBlocksById.has(block.id)) {
-      operations.push({ type: 'removeBlock', blockId: block.id });
-    }
-  }
-
-  for (const [index, block] of nextDocument.blocks.entries()) {
-    const currentBlock = currentBlocksById.get(block.id);
-    if (!currentBlock) {
-      operations.push({
-        type: 'addBlock',
-        block,
-        ...(index > 0 ? { afterBlockId: nextDocument.blocks[index - 1]?.id } : {})
-      });
-      continue;
-    }
-
-    const changes = buildChangedFields(currentBlock, block);
-    if (Object.keys(changes).length > 0) {
-      operations.push({ type: 'updateBlock', blockId: block.id, changes });
-    }
-  }
-
-  const currentCommonIds = currentDocument.blocks.filter((block) => nextBlocksById.has(block.id)).map((block) => block.id);
-  const nextCommonIds = nextDocument.blocks.filter((block) => currentBlocksById.has(block.id)).map((block) => block.id);
-
-  nextCommonIds.forEach((blockId, index) => {
-    if (currentCommonIds[index] !== blockId) {
-      const nextIndex = nextDocument.blocks.findIndex((block) => block.id === blockId);
-      operations.push({
-        type: 'moveBlock',
-        blockId,
-        ...(nextIndex > 0 ? { targetBlockId: nextDocument.blocks[nextIndex - 1]?.id } : {})
-      });
-    }
-  });
-
-  return operations;
-}
-
-function buildSummary(draft: AiSurveyDraft, operations: ChangeOperation[]) {
-  const summary = optionalNonEmptyString(draft.summary);
-  if (summary) {
-    return summary;
-  }
-
-  const counts = operations.reduce(
-    (acc, operation) => {
-      acc[operation.type] += 1;
-      return acc;
-    },
-    { addBlock: 0, removeBlock: 0, moveBlock: 0, updateBlock: 0 } satisfies Record<ChangeOperation['type'], number>
-  );
-
-  const segments = [
-    counts.addBlock ? `新增 ${counts.addBlock} 个题目` : '',
-    counts.updateBlock ? `修改 ${counts.updateBlock} 个题目` : '',
-    counts.moveBlock ? `调整 ${counts.moveBlock} 个题目顺序` : '',
-    counts.removeBlock ? `删除 ${counts.removeBlock} 个题目` : ''
-  ].filter(Boolean);
-
-  return segments.length ? segments.join('，') : 'AI 生成修改建议';
-}
-
 function buildChangeSetFromDraft(prompt: string, currentDocument: SurveyDocument, draft: AiSurveyDraft): AiDraftChangeSet {
-  const nextDocument = normalizeDraftDocument(draft, currentDocument);
-  const operations = buildOperations(currentDocument, nextDocument);
+  const targetDocument = normalizeDraftDocument(draft, currentDocument);
+  let changeSet: ReturnType<typeof buildChangeSetFromTarget>;
 
-  if (operations.length === 0) {
+  try {
+    changeSet = buildChangeSetFromTarget({
+      prompt,
+      currentDocument,
+      targetDocument,
+      summary: optionalNonEmptyString(draft.summary)
+    });
+  } catch {
+    throw new LocalAiError('本地 AI 草稿无法转换为有效修改预览');
+  }
+
+  if (changeSet.operations.length === 0) {
     throw new LocalAiError('本地 AI 没有生成任何可预览的问卷修改');
   }
 
-  const parsedChangeSet = aiDraftChangeSetSchema.safeParse({
-    id: createId('change'),
-    basedOnVersion: currentDocument.meta.version,
-    userIntent: prompt,
-    summary: buildSummary(draft, operations),
-    operations,
-    nextDocument
-  });
+  const parsedChangeSet = aiDraftChangeSetSchema.safeParse(changeSet);
 
   if (!parsedChangeSet.success) {
     throw new LocalAiError('本地 AI 草稿无法转换为有效修改预览');

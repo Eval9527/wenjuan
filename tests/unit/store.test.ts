@@ -95,4 +95,63 @@ describe('editor store', () => {
     ]);
     expect(store.getState().selectedBlockId).toBe(store.getState().survey.blocks[1].id);
   });
+
+  it('collapses a burst of typing in one field into a single undo step', () => {
+    const store = createEditorStore({ surveyId: 'demo' });
+    store.getState().addBlock({ type: 'input' });
+    const blockId = store.getState().survey.blocks[0].id;
+
+    for (const label of ['姓', '姓名', '姓名：']) {
+      store.getState().updateBlock(blockId, { label });
+    }
+    store.getState().updateBlock(blockId, { description: '说明' });
+
+    expect(store.getState().survey.blocks[0]).toMatchObject({ label: '姓名：', description: '说明' });
+
+    store.getState().undo();
+    expect(store.getState().survey.blocks[0]).toMatchObject({ label: '姓名：' });
+    expect(store.getState().survey.blocks[0]).not.toHaveProperty('description');
+
+    store.getState().undo();
+    expect(store.getState().survey.blocks[0]).toMatchObject({ label: '填写题' });
+  });
+
+  it('applies an operation batch atomically as one undo step', () => {
+    const store = createEditorStore({ surveyId: 'demo' });
+    store.getState().addBlock({ type: 'input' });
+    const blockId = store.getState().survey.blocks[0].id;
+    const versionBefore = store.getState().survey.meta.version;
+
+    const rejected = store.getState().dispatch([
+      { type: 'updateSurvey', changes: { title: '不会生效' } },
+      { type: 'removeBlock', blockId: 'missing' }
+    ]);
+    expect(rejected).toBe(false);
+    expect(store.getState().survey.title).toBe('未命名问卷');
+    expect(store.getState().survey.meta.version).toBe(versionBefore);
+
+    const applied = store.getState().dispatch([
+      { type: 'updateSurvey', changes: { title: '活动报名表' } },
+      { type: 'addBlock', block: { id: 'new-1', type: 'paragraph', content: '说明' }, afterBlockId: null },
+      { type: 'removeBlock', blockId }
+    ]);
+    expect(applied).toBe(true);
+    expect(store.getState().survey.blocks.map((block) => block.id)).toEqual(['new-1']);
+    expect(store.getState().survey.meta.version).toBe(versionBefore + 1);
+
+    store.getState().undo();
+    expect(store.getState().survey.title).toBe('未命名问卷');
+    expect(store.getState().survey.blocks.map((block) => block.id)).toEqual([blockId]);
+  });
+
+  it('clears an optional field when a patch sets it to undefined', () => {
+    const store = createEditorStore({ surveyId: 'demo' });
+    store.getState().addBlock({ type: 'input' });
+    const blockId = store.getState().survey.blocks[0].id;
+
+    store.getState().updateBlock(blockId, { description: '说明' });
+    store.getState().updateBlock(blockId, { description: undefined });
+
+    expect(store.getState().survey.blocks[0]).not.toHaveProperty('description');
+  });
 });

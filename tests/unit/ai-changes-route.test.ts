@@ -162,8 +162,13 @@ describe('POST /api/ai/changes', () => {
         expect.objectContaining({ text: '下午场' })
       ]
     });
-    expect(payload.operations).toHaveLength(3);
-    expect(payload.operations.every((operation: { type: string }) => operation.type === 'addBlock')).toBe(true);
+    expect(payload.operations.map((operation: { type: string }) => operation.type)).toEqual([
+      'updateSurvey',
+      'addBlock',
+      'addBlock',
+      'addBlock'
+    ]);
+    expect(payload.operations[0]).toEqual({ type: 'updateSurvey', changes: { title: '活动报名表' } });
   });
 
   it('loads model providers from the TypeScript catalog and sends custom headers', async () => {
