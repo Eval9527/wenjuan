@@ -6,6 +6,7 @@ import {
   getDemoUsageStore,
   type DemoUsageStore
 } from '@/features/demo-mode/quota';
+import { ensureDemoSamples } from '@/features/demo-mode/samples';
 import { getOrCreateSignedVisitor } from '@/features/demo-mode/visitor';
 
 export type DemoRequestContext = {
@@ -22,6 +23,7 @@ export async function getDemoRequestContext(request: Request): Promise<DemoReque
   }
 
   await runDemoDataCleanupIfNeeded();
+  await ensureDemoSamples();
 
   const visitor = await getOrCreateSignedVisitor(request);
   const ipHash = await getIpHash(request);

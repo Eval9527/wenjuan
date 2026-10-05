@@ -75,7 +75,8 @@ export function EditorShell({
   onSave,
   onBack,
   onSurveyChange,
-  toastMessage
+  toastMessage,
+  sampleReadOnly = false
 }: {
   surveyId: string;
   initialSurvey?: SurveyDocument;
@@ -89,11 +90,12 @@ export function EditorShell({
   responseCount?: number;
   onSurveyChange?: (survey: SurveyDocument) => void;
   toastMessage?: string;
+  sampleReadOnly?: boolean;
 }) {
   const storeRef = useRef<ReturnType<typeof createEditorStore> | null>(null);
   const [activeTab, setActiveTab] = useState<'ai' | 'inspector'>('ai');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
-  const isLocked = Boolean(publishState?.publishedVersion);
+  const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditorInteractionLocked = isLocked || isAiGenerating;
 
   useEffect(() => {
@@ -126,12 +128,15 @@ export function EditorShell({
           isGenerating={isAiGenerating}
           onGenerationStateChange={setIsAiGenerating}
           readOnly={isLocked}
+          readOnlyMessage={
+            sampleReadOnly ? '示例问卷为只读。复制为自己的问卷后，就可以让 AI 生成和修改。' : undefined
+          }
         />
       );
     }
 
     return <InspectorPanel readOnly={isEditorInteractionLocked} />;
-  }, [activeTab, initialAiPrompt, isAiGenerating, isEditorInteractionLocked, isLocked]);
+  }, [activeTab, initialAiPrompt, isAiGenerating, isEditorInteractionLocked, isLocked, sampleReadOnly]);
 
   useEffect(() => {
     if (isAiGenerating) {
@@ -155,6 +160,7 @@ export function EditorShell({
     <EditorStoreContext.Provider value={storeRef.current}>
       <div className="editor-shell">
         <EditorTopBar
+          sampleReadOnly={sampleReadOnly}
           onPublish={onPublish}
           onSave={onSave}
           onBack={onBack}
@@ -165,7 +171,7 @@ export function EditorShell({
           toastMessage={toastMessage}
         />
         <div className="editor-main-area">
-          <BlockPalette readOnly={isEditorInteractionLocked} lockReason={isAiGenerating ? 'ai-generating' : 'published'} />
+          <BlockPalette readOnly={isEditorInteractionLocked} lockReason={isAiGenerating ? 'ai-generating' : sampleReadOnly ? 'sample' : 'published'} />
           <SurveyCanvas readOnly={isEditorInteractionLocked} />
           <aside className="editor-side-panel editor-side-panel--right">
             <div aria-label="面板切换" className="editor-side-tabs" role="tablist">

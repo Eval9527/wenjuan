@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { PublishedSurveyPage } from '@/components/published/PublishedSurveyPage';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
+import { getDemoModeConfig } from '@/features/demo-mode/config';
+import { ensureDemoSamples } from '@/features/demo-mode/samples';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { getPublishedSurvey } from '@/features/persistence/repository';
+import { getPublishedSurvey, listSurveyResponses } from '@/features/persistence/repository';
 import { getSurveySubmissionCookieName, getSurveySubmissionCookieValue } from '@/features/responses/submission-cookie';
 
 
@@ -56,9 +58,20 @@ export default async function FillSurveyPage({
 }) {
   const { surveyId } = await params;
   let publishedSurvey: Awaited<ReturnType<typeof getPublishedSurvey>>;
+  let isFull = false;
 
   try {
+    const demoConfig = getDemoModeConfig();
+
+    if (demoConfig.enabled) {
+      await ensureDemoSamples();
+    }
+
     publishedSurvey = await getPublishedSurvey(surveyId);
+
+    if (publishedSurvey && demoConfig.enabled) {
+      isFull = (await listSurveyResponses(surveyId)).length >= demoConfig.maxResponsesPerSurvey;
+    }
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return (
@@ -90,6 +103,25 @@ export default async function FillSurveyPage({
         <div className="ui-panel" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
           <strong>问卷暂未开放填写</strong>
           <p style={{ margin: '8px 0 0', color: '#667085' }}>请稍后再试，或联系问卷发起人确认填写时间。</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (isFull) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: 'var(--page-bg)'
+        }}
+      >
+        <div className="ui-panel" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
+          <strong>{publishedSurvey.document.title}</strong>
+          <p style={{ margin: '8px 0 0', color: '#667085' }}>这份问卷已收满答卷，现已停止收集。感谢你的关注。</p>
         </div>
       </main>
     );

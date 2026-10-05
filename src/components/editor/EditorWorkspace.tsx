@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorShell, type EditorPersistenceState, type EditorPublishState } from '@/components/editor/EditorShell';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
@@ -36,6 +37,9 @@ export function EditorWorkspace({
 }) {
   const [initialSurvey, setInitialSurvey] = useState<SurveyDocument | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isForbidden, setIsForbidden] = useState(false);
+  const [isSampleReadOnly, setIsSampleReadOnly] = useState(false);
+  const sampleReadOnlyRef = useRef(false);
   const [persistenceState, setPersistenceState] = useState<EditorPersistenceState>({
     status: 'idle',
     message: '草稿尚未保存'
@@ -138,6 +142,13 @@ export function EditorWorkspace({
           return;
         }
 
+        if (response.status === 403) {
+          if (!cancelled) {
+            setIsForbidden(true);
+          }
+          return;
+        }
+
         if (!response.ok) {
           throw new Error('Survey load failed');
         }
@@ -153,13 +164,19 @@ export function EditorWorkspace({
           return;
         }
 
+        sampleReadOnlyRef.current = payload.readOnly === true;
+        setIsSampleReadOnly(sampleReadOnlyRef.current);
         setInitialSurvey(document);
         latestSurveyRef.current = document;
         publishedVersionRef.current =
           typeof payload.published?.version === 'number' ? payload.published.version : null;
         setPersistenceState({
           status: 'saved',
-          message: publishedDocument ? '已加载已发布版本，只读预览' : '草稿已加载'
+          message: publishedDocument
+            ? '已加载已发布版本，只读预览'
+            : sampleReadOnlyRef.current
+              ? '示例问卷，只读预览'
+              : '草稿已加载'
         });
         setPublishState(
           createPublishState(
@@ -222,7 +239,7 @@ export function EditorWorkspace({
 
   const saveLatestSurvey = useCallback(
     async ({ manual = false }: { manual?: boolean } = {}) => {
-      if (publishedVersionRef.current) {
+      if (publishedVersionRef.current || sampleReadOnlyRef.current) {
         return null;
       }
 
@@ -299,7 +316,7 @@ export function EditorWorkspace({
 
   const handleSurveyChange = useCallback(
     (survey: SurveyDocument) => {
-      if (publishedVersionRef.current) {
+      if (publishedVersionRef.current || sampleReadOnlyRef.current) {
         return;
       }
 
@@ -372,6 +389,31 @@ export function EditorWorkspace({
     }
   }, [returnToPreviousPageOrHome, saveLatestSurvey, showToast, surveyId]);
 
+  if (isForbidden) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: '#eef2f8',
+          color: '#101828'
+        }}
+      >
+        <div className="ui-panel" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
+          <strong>无法编辑这份问卷</strong>
+          <p style={{ margin: '8px 0 16px', color: '#667085' }}>
+            这份问卷属于其他访客，只能在创建它的浏览器中编辑。
+          </p>
+          <Link className="ui-btn ui-btn-primary" href="/">
+            返回工作台
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
   if (isLoading || !initialSurvey) {
     return (
       <main
@@ -401,6 +443,7 @@ export function EditorWorkspace({
       persistenceState={persistenceState}
       publishState={publishState}
       responseCount={responseCount}
+      sampleReadOnly={isSampleReadOnly}
       initialAiPrompt={initialAiPrompt}
       initialTemplateKey={initialTemplateKey}
       surveyId={surveyId}

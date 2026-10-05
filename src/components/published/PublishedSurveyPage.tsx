@@ -118,6 +118,12 @@ export function PublishedSurveyPage({
                   })
                 });
 
+                if (response.status === 400 || response.status === 429) {
+                  const payload = await response.json().catch(() => null);
+                  setError(typeof payload?.error === 'string' ? payload.error : '提交内容有误，请检查后重试');
+                  return;
+                }
+
                 if (!response.ok) {
                   throw new Error('Response submit failed');
                 }

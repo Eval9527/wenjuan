@@ -155,7 +155,7 @@ export function BlockPalette({
   lockReason = 'published'
 }: {
   readOnly?: boolean;
-  lockReason?: 'ai-generating' | 'published';
+  lockReason?: 'ai-generating' | 'published' | 'sample';
 }) {
   const addBlock = useEditorStore((state) => state.addBlock);
   const blocks = useEditorStore((state) => state.survey.blocks);
@@ -229,7 +229,9 @@ export function BlockPalette({
               <div className="rounded-lg bg-[#fff7ed] px-3 py-2 text-sm text-[#b54708]">
                 {lockReason === 'ai-generating'
                   ? 'AI 正在生成问卷，请稍等，生成完成后就能继续添加组件。'
-                  : '当前问卷已发布，暂时不能添加组件。'}
+                  : lockReason === 'sample'
+                    ? '示例问卷为只读，复制为自己的问卷后即可添加组件。'
+                    : '当前问卷已发布，暂时不能添加组件。'}
               </div>
             )}
 

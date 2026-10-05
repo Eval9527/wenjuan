@@ -1,3 +1,4 @@
+import { getRouteSurveyScope, listSurveysInScope, resolveSurveyAccess } from '@/features/demo-mode/access';
 import {
   demoQuotaResponse,
   getDemoRequestContext,
@@ -7,17 +8,21 @@ import {
 import { assertSurveyCreateQuota, recordSurveyCreateUsage } from '@/features/demo-mode/quota';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
-import { listSurveyDrafts, saveSurveyDraft } from '@/features/persistence/repository';
+import { saveSurveyDraft } from '@/features/persistence/repository';
 
 function createShortSurveyId() {
   return `wj-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    return Response.json({
-      surveys: await listSurveyDrafts()
-    });
+    const demoContext = await getDemoRequestContext(request);
+
+    return jsonWithDemoContext(
+      { surveys: await listSurveysInScope(getRouteSurveyScope(demoContext)) },
+      undefined,
+      demoContext
+    );
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return createDatabaseUnavailableResponse();
@@ -36,6 +41,11 @@ export async function POST(request: Request) {
     const surveyId =
       typeof body?.surveyId === 'string' && body.surveyId.trim() ? body.surveyId.trim() : createShortSurveyId();
 
+    // saveSurveyDraft upserts, so an explicit id must not be allowed to reset an existing survey.
+    if ((await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext))) !== 'missing') {
+      return jsonWithDemoContext({ error: 'Survey already exists' }, { status: 409 }, demoContext);
+    }
+
     if (demoContext) {
       await assertSurveyCreateQuota({
         store: demoContext.store,
@@ -47,7 +57,8 @@ export async function POST(request: Request) {
     const saved = await saveSurveyDraft({
       surveyId,
       version: document.meta.version,
-      document
+      document,
+      ownerVisitorId: demoContext?.visitorId ?? null
     });
 
     if (demoContext) {

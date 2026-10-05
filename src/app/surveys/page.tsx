@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { HomeSurveyActions } from '@/components/home/HomeSurveyActions';
+import { SurveyStatusChips } from '@/components/surveys/SurveyStatusChips';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { listSurveyDrafts, type SurveyListItem } from '@/features/persistence/repository';
+import { getPageSurveyScope, getScopeResponseLimit, listSurveysInScope } from '@/features/demo-mode/access';
+import type { SurveyListItem } from '@/features/persistence/repository';
 
 
 export const metadata: Metadata = {
@@ -96,9 +98,12 @@ export default async function SurveysPage({
   const resolvedSearchParams = (await searchParams) ?? {};
   const status = normalizeStatus(resolvedSearchParams.status ?? 'all');
   let surveys: SurveyListItem[];
+  let responseLimit: number | null;
 
   try {
-    surveys = await listSurveyDrafts();
+    const scope = await getPageSurveyScope();
+    responseLimit = getScopeResponseLimit(scope);
+    surveys = await listSurveysInScope(scope);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return <DatabaseUnavailableNotice retryHref="/surveys" />;
@@ -191,8 +196,6 @@ export default async function SurveysPage({
         {pagedSurveys.length ? (
           <div className="flex flex-col gap-3">
             {pagedSurveys.map((survey) => {
-              const isLocked = Boolean(survey.publishedVersion && survey.responseCount > 0);
-
               return (
                 <article
                   className="ui-panel flex flex-col gap-4 p-5 transition-colors hover:border-[#c4cfdd] md:flex-row md:items-center md:justify-between"
@@ -201,13 +204,7 @@ export default async function SurveysPage({
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center gap-3">
                       <strong className="text-[16px] font-[600] text-[#101828]">{survey.title}</strong>
-                      {survey.publishedVersion ? (
-                        <span className={`ui-chip ${isLocked ? 'ui-chip-warning' : 'ui-chip-success'}`}>
-                          {isLocked ? `已锁定 · v${survey.publishedVersion}` : `已发布 v${survey.publishedVersion}`}
-                        </span>
-                      ) : (
-                        <span className="ui-chip">草稿</span>
-                      )}
+                      <SurveyStatusChips responseLimit={responseLimit} survey={survey} />
                     </div>
                     <div className="flex flex-wrap items-center gap-4 text-[13px] text-[#667085]">
                       <span>更新于 {formatUpdatedAt(survey.updatedAt)}</span>
@@ -217,6 +214,7 @@ export default async function SurveysPage({
                   </div>
                   <div className="shrink-0">
                     <HomeSurveyActions
+                      isSample={Boolean(survey.isSample)}
                       published={Boolean(survey.publishedVersion)}
                       responseCount={survey.responseCount}
                       surveyId={survey.surveyId}

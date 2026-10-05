@@ -1,22 +1,43 @@
+import {
+  getRouteSurveyScope,
+  resolveSurveyAccess,
+  sampleReadOnlyResponse,
+  surveyForbiddenResponse
+} from '@/features/demo-mode/access';
+import {
+  demoQuotaResponse,
+  getDemoRequestContext,
+  jsonWithDemoContext,
+  type DemoRequestContext
+} from '@/features/demo-mode/http';
+import { assertSurveyCreateQuota, recordSurveyCreateUsage } from '@/features/demo-mode/quota';
 import { surveyDocumentSchema } from '@/features/survey-schema/schema';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
 import { getLatestSurveyDraft, getPublishedSurvey, listSurveyResponses, saveSurveyDraft } from '@/features/persistence/repository';
 
-export async function GET(_: Request, { params }: { params: Promise<{ surveyId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ surveyId: string }> }) {
   const { surveyId } = await params;
 
   try {
-    const latestDraft = await getLatestSurveyDraft(surveyId);
+    const demoContext = await getDemoRequestContext(request);
+    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+
+    if (access === 'denied') {
+      return surveyForbiddenResponse(demoContext);
+    }
+
+    const latestDraft = access === 'missing' ? null : await getLatestSurveyDraft(surveyId);
 
     if (!latestDraft) {
-      return Response.json({ error: 'Survey draft not found' }, { status: 404 });
+      return jsonWithDemoContext({ error: 'Survey draft not found' }, { status: 404 }, demoContext);
     }
 
     const published = await getPublishedSurvey(surveyId);
     const responses = await listSurveyResponses(surveyId);
 
-    return Response.json({
+    return jsonWithDemoContext({
       ...latestDraft,
+      readOnly: access === 'read',
       responseCount: responses.length,
       published: published
         ? {
@@ -25,7 +46,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ surveyId: 
             document: published.document
           }
         : null
-    });
+    }, undefined, demoContext);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return createDatabaseUnavailableResponse();
@@ -37,24 +58,68 @@ export async function GET(_: Request, { params }: { params: Promise<{ surveyId: 
 
 export async function PUT(request: Request, { params }: { params: Promise<{ surveyId: string }> }) {
   const { surveyId } = await params;
+  let demoContext: DemoRequestContext | null = null;
 
   try {
+    demoContext = await getDemoRequestContext(request);
+    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+
+    if (access === 'denied') {
+      return surveyForbiddenResponse(demoContext);
+    }
+
+    if (access === 'read') {
+      return sampleReadOnlyResponse(demoContext);
+    }
+
     const published = await getPublishedSurvey(surveyId);
 
     if (published) {
-      return Response.json({ error: 'Published survey is read only. Duplicate it before editing.' }, { status: 409 });
+      return jsonWithDemoContext(
+        { error: 'Published survey is read only. Duplicate it before editing.' },
+        { status: 409 },
+        demoContext
+      );
     }
 
-    const body = await request.json();
-    const document = surveyDocumentSchema.parse(body.document);
+    const body = await request.json().catch(() => null);
+    const parsed = surveyDocumentSchema.safeParse(body?.document);
+
+    if (!parsed.success) {
+      return jsonWithDemoContext({ error: 'Invalid survey document' }, { status: 400 }, demoContext);
+    }
+
+    // The editor creates a survey lazily on first save, so a missing survey counts
+    // against the visitor's creation quota just like POST /api/surveys.
+    const isCreating = access === 'missing';
+
+    if (isCreating && demoContext) {
+      await assertSurveyCreateQuota({ store: demoContext.store, visitorId: demoContext.visitorId });
+    }
+
     const saved = await saveSurveyDraft({
       surveyId,
-      version: document.meta.version,
-      document
+      version: parsed.data.meta.version,
+      document: parsed.data,
+      ownerVisitorId: demoContext?.visitorId ?? null
     });
 
-    return Response.json(saved);
+    if (isCreating && demoContext) {
+      await recordSurveyCreateUsage({
+        store: demoContext.store,
+        visitorId: demoContext.visitorId,
+        ipHash: demoContext.ipHash,
+        surveyId
+      });
+    }
+
+    return jsonWithDemoContext(saved, undefined, demoContext);
   } catch (error) {
+    const quotaResponse = demoQuotaResponse(error, demoContext);
+    if (quotaResponse) {
+      return quotaResponse;
+    }
+
     if (isDatabaseUnavailableError(error)) {
       return createDatabaseUnavailableResponse();
     }

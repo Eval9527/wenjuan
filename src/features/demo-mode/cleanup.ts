@@ -1,3 +1,4 @@
+import { DEMO_SAMPLE_OWNER_ID } from '@/features/demo-mode/samples';
 import { getDemoModeConfig } from '@/features/demo-mode/config';
 import { ensureSqlSchema, sql } from '@/features/persistence/sql-client';
 
@@ -105,7 +106,10 @@ export async function runDemoDataCleanupIfNeeded(now = new Date()): Promise<Demo
     };
   }
 
-  const surveyCountResult = await sql<{ count: string | number }>('select count(*) as count from wenjuan_surveys');
+  const surveyCountResult = await sql<{ count: string | number }>(
+    'select count(*) as count from wenjuan_surveys where owner_visitor_id is null or owner_visitor_id <> $1',
+    [DEMO_SAMPLE_OWNER_ID]
+  );
   const surveyCount = Number(surveyCountResult.rows[0]?.count ?? 0);
   if (!Number.isFinite(surveyCount) || surveyCount <= config.minSurveysBeforeCleanup) {
     await markCleanupCompleted(today, now);
@@ -133,10 +137,11 @@ export async function runDemoDataCleanupIfNeeded(now = new Date()): Promise<Demo
     `
       select survey_id
       from wenjuan_surveys
+      where owner_visitor_id is null or owner_visitor_id <> $2
       order by created_at asc, survey_id asc
       limit $1
     `,
-    [deleteCount]
+    [deleteCount, DEMO_SAMPLE_OWNER_ID]
   );
   const candidateIds = candidates.rows.map((row) => row.survey_id);
   const candidatePlaceholders = candidateIds.map((_, index) => `$${index + 1}`).join(', ');

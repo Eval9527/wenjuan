@@ -1,3 +1,4 @@
+import { getRouteSurveyScope, resolveSurveyAccess, surveyForbiddenResponse } from '@/features/demo-mode/access';
 import { getDemoModeConfig } from '@/features/demo-mode/config';
 import {
   demoQuotaResponse,
@@ -8,6 +9,9 @@ import {
 import { assertSubmitQuota, recordSubmitUsage } from '@/features/demo-mode/quota';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
 import { getPublishedSurvey, listSurveyResponses, submitSurveyResponse } from '@/features/persistence/repository';
+import { trimRollingSampleResponses } from '@/features/demo-mode/samples';
+import { redactTextAnswers } from '@/features/responses/redaction';
+import { validateSurveyAnswers } from '@/features/responses/validation';
 
 function getLimit(request: Request) {
   const url = new URL(request.url);
@@ -24,18 +28,27 @@ export async function GET(request: Request, { params }: { params: Promise<{ surv
   const { surveyId } = await params;
 
   try {
+    const demoContext = await getDemoRequestContext(request);
+
+    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+
+    if (access === 'denied') {
+      return surveyForbiddenResponse(demoContext);
+    }
+
     const published = await getPublishedSurvey(surveyId);
 
     if (!published) {
-      return Response.json({ error: 'Published survey not found' }, { status: 404 });
+      return jsonWithDemoContext({ error: 'Published survey not found' }, { status: 404 }, demoContext);
     }
 
     const responses = await listSurveyResponses(surveyId);
+    const recent = responses.slice(0, getLimit(request));
 
-    return Response.json({
+    return jsonWithDemoContext({
       responseCount: responses.length,
-      responses: responses.slice(0, getLimit(request))
-    });
+      responses: access === 'read' ? redactTextAnswers(published.document, recent) : recent
+    }, undefined, demoContext);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return createDatabaseUnavailableResponse();
@@ -51,7 +64,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
 
   try {
     demoContext = await getDemoRequestContext(request);
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    const published = await getPublishedSurvey(surveyId);
+
+    if (!published) {
+      return jsonWithDemoContext({ error: 'Published survey not found' }, { status: 404 }, demoContext);
+    }
+
+    const validation = validateSurveyAnswers(published.document, body?.answers ?? {});
+
+    if (!validation.ok) {
+      return jsonWithDemoContext({ error: validation.error, code: 'INVALID_ANSWERS' }, { status: 400 }, demoContext);
+    }
 
     if (demoContext) {
       await assertSubmitQuota({
@@ -71,8 +95,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
       }
     }
 
-    const response = await submitSurveyResponse(surveyId, body.answers ?? {});
-    const responses = await listSurveyResponses(surveyId);
+    const response = await submitSurveyResponse(surveyId, validation.answers);
+    const responseCount = await trimRollingSampleResponses(surveyId, await listSurveyResponses(surveyId));
 
     if (demoContext) {
       await recordSubmitUsage({
@@ -85,7 +109,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
 
     return jsonWithDemoContext({
       responseId: response.id,
-      responseCount: responses.length,
+      responseCount,
       submittedAt: response.submittedAt
     }, undefined, demoContext);
   } catch (error) {

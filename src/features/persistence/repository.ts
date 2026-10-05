@@ -25,6 +25,7 @@ export type SurveyListItem = {
   publishedVersion: number | null;
   publishedAt: string | null;
   responseCount: number;
+  isSample?: boolean;
 };
 
 function createShortSurveyId() {
@@ -62,21 +63,29 @@ export async function saveSurveyDraft(input: {
   surveyId: string;
   version: number;
   document: SurveyDocument;
+  ownerVisitorId?: string | null;
 }): Promise<SurveyDraftRecord> {
   await ensureSqlSchema();
 
   const savedAt = new Date().toISOString();
   await sql(
     `
-      insert into wenjuan_surveys (survey_id, title, current_version, draft_document, updated_at, created_at)
-      values ($1, $2, $3, $4::jsonb, $5::timestamptz, $5::timestamptz)
+      insert into wenjuan_surveys (survey_id, title, current_version, draft_document, updated_at, created_at, owner_visitor_id)
+      values ($1, $2, $3, $4::jsonb, $5::timestamptz, $5::timestamptz, $6)
       on conflict (survey_id) do update set
         title = excluded.title,
         current_version = greatest(wenjuan_surveys.current_version, excluded.current_version),
         draft_document = excluded.draft_document,
         updated_at = excluded.updated_at
     `,
-    [input.surveyId, input.document.title, input.version, JSON.stringify(input.document), savedAt]
+    [
+      input.surveyId,
+      input.document.title,
+      input.version,
+      JSON.stringify(input.document),
+      savedAt,
+      input.ownerVisitorId ?? null
+    ]
   );
 
   return {
@@ -85,6 +94,23 @@ export async function saveSurveyDraft(input: {
     document: input.document,
     savedAt
   };
+}
+
+export async function getSurveyOwnership(surveyId: string): Promise<{ ownerVisitorId: string | null } | null> {
+  await ensureSqlSchema();
+
+  const result = await sql<{ owner_visitor_id: string | null }>(
+    `
+      select owner_visitor_id
+      from wenjuan_surveys
+      where survey_id = $1
+      limit 1
+    `,
+    [surveyId]
+  );
+  const row = result.rows[0];
+
+  return row ? { ownerVisitorId: row.owner_visitor_id ?? null } : null;
 }
 
 export async function getLatestSurveyDraft(surveyId: string): Promise<SurveyDraftRecord | null> {
@@ -179,7 +205,10 @@ export async function publishSurveyDraft(surveyId: string): Promise<PublishedSur
   };
 }
 
-export async function duplicateSurvey(surveyId: string): Promise<SurveyDraftRecord> {
+export async function duplicateSurvey(
+  surveyId: string,
+  options: { ownerVisitorId?: string | null } = {}
+): Promise<SurveyDraftRecord> {
   await ensureSqlSchema();
 
   const result = await sql<{
@@ -218,7 +247,8 @@ export async function duplicateSurvey(surveyId: string): Promise<SurveyDraftReco
   return saveSurveyDraft({
     surveyId: nextSurveyId,
     version: document.meta.version,
-    document
+    document,
+    ownerVisitorId: options.ownerVisitorId ?? null
   });
 }
 
@@ -252,6 +282,46 @@ export async function submitSurveyResponse(
   return response;
 }
 
+export async function insertSeedSurveyResponses(
+  surveyId: string,
+  version: number,
+  responses: Array<{ id: string; answers: Record<string, SurveyResponseValue>; submittedAt: string }>
+) {
+  if (!responses.length) {
+    return;
+  }
+
+  await ensureSqlSchema();
+
+  const values = responses
+    .map((_, index) => `($${index * 3 + 3}, $1, $2, $${index * 3 + 4}::jsonb, $${index * 3 + 5}::timestamptz)`)
+    .join(', ');
+
+  await sql(
+    `
+      insert into wenjuan_responses (response_id, survey_id, version, answers, submitted_at)
+      values ${values}
+      on conflict (response_id) do nothing
+    `,
+    [
+      surveyId,
+      version,
+      ...responses.flatMap((response) => [response.id, JSON.stringify(response.answers), response.submittedAt])
+    ]
+  );
+}
+
+export async function deleteSurveyResponses(responseIds: string[]) {
+  if (!responseIds.length) {
+    return;
+  }
+
+  await ensureSqlSchema();
+
+  const placeholders = responseIds.map((_, index) => `$${index + 1}`).join(', ');
+  await sql(`delete from wenjuan_responses where response_id in (${placeholders})`, responseIds);
+}
+
 export async function listSurveyResponses(surveyId: string): Promise<SurveyResponseRecord[]> {
   await ensureSqlSchema();
 
@@ -280,7 +350,7 @@ export async function listSurveyResponses(surveyId: string): Promise<SurveyRespo
   }));
 }
 
-export async function listSurveyDrafts(): Promise<SurveyListItem[]> {
+export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}): Promise<SurveyListItem[]> {
   await ensureSqlSchema();
 
   const result = await sql<{
@@ -291,7 +361,8 @@ export async function listSurveyDrafts(): Promise<SurveyListItem[]> {
     published_version: number | null;
     published_at: Date | string | null;
     response_count: string | number;
-  }>(`
+  }>(
+    `
     select
       surveys.survey_id,
       surveys.title,
@@ -302,9 +373,12 @@ export async function listSurveyDrafts(): Promise<SurveyListItem[]> {
       count(responses.response_id) as response_count
     from wenjuan_surveys surveys
     left join wenjuan_responses responses on responses.survey_id = surveys.survey_id
+    where ($1::text is null or surveys.owner_visitor_id = $1)
     group by surveys.survey_id, surveys.title, surveys.current_version, surveys.updated_at, surveys.published_version, surveys.published_at
     order by surveys.updated_at desc
-  `);
+  `,
+    [options.ownerVisitorId ?? null]
+  );
 
   return result.rows.map((row) => ({
     surveyId: row.survey_id,

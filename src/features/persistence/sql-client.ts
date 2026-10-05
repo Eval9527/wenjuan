@@ -109,9 +109,13 @@ export async function ensureSqlSchema() {
         published_version integer null,
         published_document jsonb null,
         published_at timestamptz null,
-        created_at timestamptz not null default now()
+        created_at timestamptz not null default now(),
+        owner_visitor_id text null
       )
     `);
+
+    await sql('alter table wenjuan_surveys add column if not exists owner_visitor_id text null');
+    await sql('create index if not exists wenjuan_surveys_owner_idx on wenjuan_surveys (owner_visitor_id)');
 
     await sql(`
       create table if not exists wenjuan_responses (

@@ -52,7 +52,8 @@ export function EditorTopBar({
   onSave,
   onBack,
   interactionLocked = false,
-  toastMessage = ''
+  toastMessage = '',
+  sampleReadOnly = false
 }: {
   surveyId: string;
   persistenceState?: EditorPersistenceState;
@@ -62,6 +63,7 @@ export function EditorTopBar({
   onBack?: () => void;
   interactionLocked?: boolean;
   toastMessage?: string;
+  sampleReadOnly?: boolean;
 }) {
   const surveyTitle = useEditorStore((state) => state.survey.title);
   const blocks = useEditorStore((state) => state.survey.blocks);
@@ -77,7 +79,8 @@ export function EditorTopBar({
   const [copyMessage, setCopyMessage] = useState('');
   const [draftTitle, setDraftTitle] = useState(surveyTitle);
   const [isComposingTitle, setIsComposingTitle] = useState(false);
-  const isLocked = Boolean(publishState?.publishedVersion);
+  const [isDuplicating, setIsDuplicating] = useState(false);
+  const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditingDisabled = isLocked || interactionLocked;
   const shouldConfirmLeave = !isLocked && (persistenceState?.status === 'saving' || persistenceState?.status === 'error');
   const selectedIndex = useMemo(
@@ -147,6 +150,25 @@ export function EditorTopBar({
     }
   }
 
+  async function handleDuplicateSample() {
+    setIsDuplicating(true);
+
+    try {
+      const response = await fetch(`/api/surveys/${surveyId}/copy`, { method: 'POST' });
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || typeof payload?.surveyId !== 'string') {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : '复制问卷失败');
+      }
+
+      window.location.href = `/editor/${payload.surveyId}`;
+    } catch (error) {
+      setCopyMessage(error instanceof Error ? error.message : '复制问卷失败');
+      setTimeout(() => setCopyMessage(''), 3000);
+      setIsDuplicating(false);
+    }
+  }
+
   return (
     <header className="editor-topbar">
       <div className="flex flex-1 items-center gap-3 min-w-0">
@@ -176,7 +198,11 @@ export function EditorTopBar({
         />
         <div className="hidden md:flex items-center gap-2">
           {publishState?.publishedVersion ? <span className="ui-chip ui-chip-success">公开填写中</span> : <span className="ui-chip">编辑中</span>}
-          {isLocked ? <span className="ui-chip ui-chip-warning">答卷保护中</span> : null}
+          {sampleReadOnly ? (
+            <span className="ui-chip ui-chip-warning">示例 · 只读</span>
+          ) : isLocked ? (
+            <span className="ui-chip ui-chip-warning">答卷保护中</span>
+          ) : null}
           {persistenceState?.message ? (
             <span className={['text-xs truncate max-w-[160px]', persistenceState.status === 'error' ? 'text-[#b42318]' : 'text-[#94a3b8]'].join(' ')}>
               {persistenceState.message}
@@ -188,7 +214,11 @@ export function EditorTopBar({
             </span>
           ) : null}
         </div>
-        {isLocked ? <span className="sr-only">当前问卷已发布，编辑已锁定</span> : null}
+        {sampleReadOnly ? (
+          <span className="sr-only">示例问卷为只读，复制后即可编辑</span>
+        ) : isLocked ? (
+          <span className="sr-only">当前问卷已发布，编辑已锁定</span>
+        ) : null}
         {interactionLocked ? <span className="sr-only">AI 生成中，编辑暂时锁定</span> : null}
       </div>
 
@@ -206,29 +236,43 @@ export function EditorTopBar({
 
       <div className="flex flex-1 items-center justify-end gap-3 shrink-0">
         <PreviewModeSwitch disabled={interactionLocked} />
-        <button
-          aria-label="保存问卷"
-          className="ui-btn ui-btn-secondary"
-          disabled={!onSave || isEditingDisabled}
-          onClick={onSave}
-          type="button"
-        >
-          {persistenceState?.status === 'saving' ? '保存中...' : '保存'}
-        </button>
+        {sampleReadOnly ? null : (
+          <button
+            aria-label="保存问卷"
+            className="ui-btn ui-btn-secondary"
+            disabled={!onSave || isEditingDisabled}
+            onClick={onSave}
+            type="button"
+          >
+            {persistenceState?.status === 'saving' ? '保存中...' : '保存'}
+          </button>
+        )}
         {publishState?.publishedVersion ? (
           <button aria-label="复制分享链接" className="ui-btn ui-btn-secondary" onClick={handleCopyShareLink} type="button">
             复制链接
           </button>
         ) : null}
-        <button
-          aria-label="发布问卷"
-          className="ui-btn ui-btn-primary"
-          disabled={!onPublish || publishState?.status === 'publishing' || isEditingDisabled}
-          onClick={onPublish}
-          type="button"
-        >
-          {publishState?.status === 'publishing' ? '发布中...' : '发布问卷'}
-        </button>
+        {sampleReadOnly ? (
+          <button
+            aria-label="复制为我的问卷"
+            className="ui-btn ui-btn-primary"
+            disabled={isDuplicating}
+            onClick={handleDuplicateSample}
+            type="button"
+          >
+            {isDuplicating ? '复制中...' : '复制为我的问卷'}
+          </button>
+        ) : (
+          <button
+            aria-label="发布问卷"
+            className="ui-btn ui-btn-primary"
+            disabled={!onPublish || publishState?.status === 'publishing' || isEditingDisabled}
+            onClick={onPublish}
+            type="button"
+          >
+            {publishState?.status === 'publishing' ? '发布中...' : '发布问卷'}
+          </button>
+        )}
       </div>
       {copyMessage || toastMessage ? (
         <div className="editor-toast" role="status">

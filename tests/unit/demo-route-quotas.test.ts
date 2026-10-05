@@ -152,7 +152,7 @@ describe('demo mode route quotas', () => {
     const first = await postResponse(new Request('http://localhost/api/surveys/demo/responses', {
       method: 'POST',
       headers: createDemoHeaders(),
-      body: JSON.stringify({ answers: { name: 'A' } })
+      body: JSON.stringify({ answers: {} })
     }), { params: Promise.resolve({ surveyId: 'demo' }) });
     const cookie = first.headers.get('set-cookie');
 
@@ -162,7 +162,7 @@ describe('demo mode route quotas', () => {
     const second = await postResponse(new Request('http://localhost/api/surveys/demo/responses', {
       method: 'POST',
       headers: createDemoHeaders(cookie ?? undefined),
-      body: JSON.stringify({ answers: { name: 'B' } })
+      body: JSON.stringify({ answers: {} })
     }), { params: Promise.resolve({ surveyId: 'demo' }) });
     const payload = await second.json();
 
@@ -180,7 +180,7 @@ describe('demo mode route quotas', () => {
     const first = await postResponse(new Request('http://localhost/api/surveys/limited/responses', {
       method: 'POST',
       headers: createDemoHeaders(),
-      body: JSON.stringify({ answers: { name: 'A' } })
+      body: JSON.stringify({ answers: {} })
     }), { params: Promise.resolve({ surveyId: 'limited' }) });
 
     expect(first.status).toBe(200);
@@ -191,7 +191,7 @@ describe('demo mode route quotas', () => {
         'content-type': 'application/json',
         'cf-connecting-ip': '203.0.113.11'
       },
-      body: JSON.stringify({ answers: { name: 'B' } })
+      body: JSON.stringify({ answers: {} })
     }), { params: Promise.resolve({ surveyId: 'limited' }) });
     const payload = await second.json();
 

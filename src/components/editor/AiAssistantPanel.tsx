@@ -157,11 +157,13 @@ function clearEditorUrlParams(paramNames: string[]) {
 export function AiAssistantPanel({
   initialPrompt,
   readOnly = false,
+  readOnlyMessage = '当前问卷已经收集到答卷，AI 改卷能力暂时关闭，避免直接覆盖已在收集中的版本。',
   isGenerating = false,
   onGenerationStateChange
 }: {
   initialPrompt?: string;
   readOnly?: boolean;
+  readOnlyMessage?: string;
   isGenerating?: boolean;
   onGenerationStateChange?: (isGenerating: boolean) => void;
 }) {
@@ -317,7 +319,7 @@ export function AiAssistantPanel({
 
       {readOnly ? (
         <div className="ui-panel-soft border-[#fed7aa] bg-[#fff7ed] p-4 text-sm leading-6 text-[#9a3412]">
-          当前问卷已经收集到答卷，AI 改卷能力暂时关闭，避免直接覆盖已在收集中的版本。
+          {readOnlyMessage}
         </div>
       ) : null}
 

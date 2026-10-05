@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import { runDemoDataCleanupIfNeeded } from '@/features/demo-mode/cleanup';
+import { demoSampleCatalog, ensureDemoSamples } from '@/features/demo-mode/samples';
 import { sql } from '@/features/persistence/sql-client';
 import { getLatestSurveyDraft, saveSurveyDraft } from '@/features/persistence/repository';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
@@ -96,5 +97,27 @@ describe('demo data cleanup', () => {
     expect(nextDayRun).toMatchObject({ cleaned: false, reason: 'not-enough-surveys' });
     expect(await getLatestSurveyDraft('middle-survey')).not.toBeNull();
     expect(await getLatestSurveyDraft('fresh-survey')).not.toBeNull();
+  });
+
+  it('never counts or deletes the shared sample surveys', async () => {
+    process.env.WENJUAN_DEMO_DB_MAX_BYTES = '500000000';
+    process.env.WENJUAN_DEMO_MIN_SURVEYS_BEFORE_CLEANUP = '1';
+    process.env.WENJUAN_DEMO_MIN_SURVEYS_TO_KEEP = '1';
+    process.env.WENJUAN_DEMO_CLEANUP_BATCH_RATIO = '1';
+
+    await ensureDemoSamples();
+    await saveSurveyDraft({ surveyId: 'old-survey', version: 1, document: createEmptySurvey({ id: 'old-survey' }) });
+    await saveSurveyDraft({ surveyId: 'fresh-survey', version: 1, document: createEmptySurvey({ id: 'fresh-survey' }) });
+    await sql(`update wenjuan_surveys set created_at = $1::timestamptz where survey_id <> 'fresh-survey'`, [
+      '2026-05-20T00:00:00.000Z'
+    ]);
+
+    const run = await runDemoDataCleanupIfNeeded(new Date('2026-05-22T12:00:00.000Z'));
+
+    expect(run).toMatchObject({ cleaned: true, deletedSurveys: 1, surveyCount: 2 });
+    expect(await getLatestSurveyDraft('old-survey')).toBeNull();
+    for (const sample of demoSampleCatalog) {
+      expect(await getLatestSurveyDraft(sample.surveyId)).not.toBeNull();
+    }
   });
 });

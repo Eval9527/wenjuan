@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
+import { getPageSurveyScope, resolveSurveyAccess } from '@/features/demo-mode/access';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
 import { getPublishedSurvey, listSurveyResponses } from '@/features/persistence/repository';
 import { buildSurveyResponseAnalytics, type QuestionAnalytics } from '@/features/responses/analytics';
+import { redactTextAnswers } from '@/features/responses/redaction';
 
 
 export async function generateMetadata({
@@ -83,7 +86,7 @@ function ChoiceBar({
   );
 }
 
-function QuestionCard({ question }: { question: QuestionAnalytics }) {
+function QuestionCard({ question, hideTextAnswers }: { question: QuestionAnalytics; hideTextAnswers: boolean }) {
   return (
     <section className="ui-panel flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -99,7 +102,11 @@ function QuestionCard({ question }: { question: QuestionAnalytics }) {
       </div>
 
       {question.type === 'input' ? (
-        question.answers.length ? (
+        hideTextAnswers ? (
+          <p className="m-0 rounded-lg bg-[#f8fafc] px-3 py-2 text-sm text-[#667085]">
+            示例问卷对所有访客公开，文本答复只统计数量，不展示内容。
+          </p>
+        ) : question.answers.length ? (
           <div className="grid gap-2 md:grid-cols-2">
             {question.answers.slice(0, 8).map((answer, index) => (
               <div className="rounded-lg border border-[#d7dee8] bg-[#f8fafc] px-3 py-2 text-sm text-[#101828]" key={`${index}-${answer}`}>
@@ -141,8 +148,24 @@ export default async function SurveyDataPage({
 }) {
   const { surveyId } = await params;
   let publishedSurvey: Awaited<ReturnType<typeof getPublishedSurvey>>;
+  let isPublicSample = false;
 
   try {
+    const access = await resolveSurveyAccess(surveyId, await getPageSurveyScope());
+    isPublicSample = access === 'read';
+
+    if (access === 'denied') {
+      return (
+        <DatabaseUnavailableNotice
+          helper=""
+          message="这份问卷属于其他访客，答卷数据只对创建它的浏览器开放。"
+          retryHref="/surveys"
+          showShowcaseAction={false}
+          title="无法查看这份问卷的数据"
+        />
+      );
+    }
+
     publishedSurvey = await getPublishedSurvey(surveyId);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
@@ -169,9 +192,9 @@ export default async function SurveyDataPage({
           <p className="mb-0 mt-3 text-sm leading-6 text-[#667085]">
             发布并收集答卷后，这里会展示每道题的提交数据和比例。
           </p>
-          <a className="ui-btn ui-btn-primary mt-5" href="/">
+          <Link className="ui-btn ui-btn-primary mt-5" href="/">
             返回工作台
-          </a>
+          </Link>
         </section>
       </main>
     );
@@ -198,6 +221,9 @@ export default async function SurveyDataPage({
   }
 
   const analytics = buildSurveyResponseAnalytics(publishedSurvey.document, responses);
+  const recentResponses = (
+    isPublicSample ? redactTextAnswers(publishedSurvey.document, responses) : responses
+  ).slice(0, 10);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-[1040px] flex-col gap-6 px-4 py-8 md:px-8 md:py-12">
@@ -224,7 +250,7 @@ export default async function SurveyDataPage({
       {analytics.questions.length ? (
         <div className="grid gap-4">
           {analytics.questions.map((question) => (
-            <QuestionCard key={question.blockId} question={question} />
+            <QuestionCard hideTextAnswers={isPublicSample} key={question.blockId} question={question} />
           ))}
         </div>
       ) : (
@@ -239,7 +265,7 @@ export default async function SurveyDataPage({
           <h2 className="m-0 text-[18px] font-[600] text-[#101828]">最近提交数据</h2>
           <span className="text-sm text-[#667085]">最多显示最近 10 条</span>
         </div>
-        {responses.length ? (
+        {recentResponses.length ? (
           <div className="overflow-hidden rounded-xl border border-[#d7dee8]">
             <table className="w-full border-collapse bg-white text-left text-sm">
               <thead className="bg-[#f8fafc] text-[#667085]">
@@ -249,7 +275,7 @@ export default async function SurveyDataPage({
                 </tr>
               </thead>
               <tbody>
-                {responses.slice(0, 10).map((response) => (
+                {recentResponses.map((response) => (
                   <tr key={response.id}>
                     <td className="border-b border-[#eef2f6] px-4 py-3 text-[#667085]">
                       {formatSubmittedAt(response.submittedAt)}
@@ -258,7 +284,7 @@ export default async function SurveyDataPage({
                       {Object.values(response.answers)
                         .map((value) => (Array.isArray(value) ? value.join('、') : value))
                         .filter(Boolean)
-                        .join('；') || '未填写'}
+                        .join('；') || (isPublicSample ? '仅文本答复（不公开）' : '未填写')}
                     </td>
                   </tr>
                 ))}

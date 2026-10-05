@@ -65,7 +65,7 @@ describe('database unavailable fallback', () => {
   });
 
   it('returns a 503 JSON response for survey APIs instead of throwing', async () => {
-    const listResponse = await getSurveys();
+    const listResponse = await getSurveys(new Request('http://localhost/api/surveys'));
     const listPayload = await listResponse.json();
 
     expect(listResponse.status).toBe(503);

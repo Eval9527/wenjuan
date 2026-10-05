@@ -5,11 +5,13 @@ import { useState } from 'react';
 export function HomeSurveyActions({
   surveyId,
   published,
-  responseCount
+  responseCount,
+  isSample = false
 }: {
   surveyId: string;
   published: boolean;
   responseCount: number;
+  isSample?: boolean;
 }) {
   const [actionMessage, setActionMessage] = useState('');
   const [isDuplicating, setIsDuplicating] = useState(false);
@@ -58,7 +60,7 @@ export function HomeSurveyActions({
       ) : null}
 
       <a className="ui-btn ui-btn-primary" href={published ? (hasResponses ? dataPath : fillPath) : `/editor/${surveyId}`}>
-        {published ? (hasResponses ? '查看问卷数据' : '查看填写页') : '继续编辑'}
+        {published ? (hasResponses ? '查看问卷数据' : '查看填写页') : isSample ? '查看问卷' : '继续编辑'}
       </a>
 
       <div
@@ -86,7 +88,7 @@ export function HomeSurveyActions({
               role="menuitem"
               type="button"
             >
-              {isDuplicating ? '复制中...' : '复制问卷'}
+              {isDuplicating ? '复制中...' : isSample ? '复制为我的问卷' : '复制问卷'}
             </button>
           </div>
         ) : null}

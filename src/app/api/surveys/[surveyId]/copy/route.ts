@@ -1,3 +1,4 @@
+import { getRouteSurveyScope, resolveSurveyAccess, surveyForbiddenResponse } from '@/features/demo-mode/access';
 import {
   demoQuotaResponse,
   getDemoRequestContext,
@@ -15,6 +16,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
   try {
     demoContext = await getDemoRequestContext(request);
 
+    if ((await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext))) === 'denied') {
+      return surveyForbiddenResponse(demoContext);
+    }
+
     if (demoContext) {
       await assertSurveyCreateQuota({
         store: demoContext.store,
@@ -22,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
       });
     }
 
-    const duplicated = await duplicateSurvey(surveyId);
+    const duplicated = await duplicateSurvey(surveyId, { ownerVisitorId: demoContext?.visitorId ?? null });
 
     if (demoContext) {
       await recordSurveyCreateUsage({
