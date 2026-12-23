@@ -92,8 +92,8 @@ function GlobalSurveySettings({ readOnly = false }: { readOnly?: boolean }) {
   return (
     <div className="ai-global-settings ui-panel-soft p-4">
       <div className="space-y-1">
-        <strong className="text-[15px] leading-6 text-[#101828]">问卷设置</strong>
-        <p className="m-0 text-xs leading-5 text-[#667085]">
+        <strong className="text-[14.5px] leading-6 text-[#161615]">问卷设置</strong>
+        <p className="m-0 text-xs leading-5 text-[#6e6d68]">
           这里设置整份问卷标题、说明和提交按钮文案，不会同步修改画布里的标题组件。
         </p>
       </div>
@@ -570,7 +570,7 @@ export function AiAssistantPanel({
           </span>
           <span>AI 助手</span>
         </h3>
-        <p className="m-0 text-sm leading-6 text-[#667085]">直接描述你想生成或修改的问卷内容，先看变更预览，再决定是否应用。</p>
+        <p className="m-0 text-sm leading-6 text-[#6e6d68]">直接描述你想生成或修改的问卷内容，先看变更预览，再决定是否应用。</p>
       </div>
 
       {readOnly ? (
@@ -583,8 +583,8 @@ export function AiAssistantPanel({
 
       <div className="ui-panel-soft p-4">
         <div className="space-y-1">
-          <strong className="text-[15px] leading-6 text-[#101828]">快速开始</strong>
-          <p className="m-0 text-xs leading-5 text-[#667085]">点一个示例填入指令，再用下方按钮生成修改建议。</p>
+          <strong className="text-[14.5px] leading-6 text-[#161615]">快速开始</strong>
+          <p className="m-0 text-xs leading-5 text-[#6e6d68]">点一个示例填入指令，再用下方按钮生成修改建议。</p>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {QUICK_PROMPTS.map((item) => (
@@ -652,6 +652,23 @@ export function AiAssistantPanel({
               >
                 <span aria-hidden="true">#</span>
                 <span>引用题目</span>
+              </button>
+            ) : null}
+            {(prompt.length > 0 || referencedBlockIds.length > 0) && !interactionDisabled ? (
+              <button
+                aria-label="清空指令"
+                className="inline-flex items-center rounded-md border border-black/[0.08] bg-white px-2 py-0.5 text-[11px] font-medium text-[#6e6d68] transition-colors hover:border-black/20 hover:text-[#161615]"
+                onClick={() => {
+                  setPrompt('');
+                  setReferencedBlockIds([]);
+                  setMentionPickerOpen(false);
+                  setMentionRange(null);
+                  setMentionQuery('');
+                  textareaRef.current?.focus();
+                }}
+                type="button"
+              >
+                清空
               </button>
             ) : null}
             <span className="text-[11px] text-[#9b9a94]">{shortcutModifier} + Enter 生成</span>
