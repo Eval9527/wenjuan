@@ -198,7 +198,7 @@ export function EditorTopBar({
           value={draftTitle}
           placeholder="输入问卷标题..."
         />
-        <div className="hidden md:flex items-center gap-2">
+        <div className="hidden xl:flex items-center gap-2 min-w-0">
           {publishState?.publishedVersion ? <span className="ui-chip ui-chip-success">公开填写中</span> : <span className="ui-chip">编辑中</span>}
           {sampleReadOnly ? (
             <span className="ui-chip ui-chip-warning">示例 · 只读</span>
