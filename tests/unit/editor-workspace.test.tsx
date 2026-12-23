@@ -1,10 +1,118 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import EditorPage, { generateMetadata } from '@/app/editor/[surveyId]/page';
 import { EditorWorkspace } from '@/components/editor/EditorWorkspace';
+import * as access from '@/features/demo-mode/access';
+import { publishSurveyDraft, saveSurveyDraft } from '@/features/persistence/repository';
+import { setSqlPoolForTests } from '@/features/persistence/sql-client';
+import { createEmptySurvey } from '@/features/survey-schema/factories';
+import { useSqlTestDatabase } from '../helpers/sql-test-db';
+
+describe('server-rendered editor page', () => {
+  useSqlTestDatabase();
+  const params = Promise.resolve({ surveyId: 'demo' });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders the published version in the first HTML and keeps a newer draft locked', async () => {
+    const document = {
+      ...createEmptySurvey({ id: 'demo' }),
+      title: '公开版本',
+      blocks: [{ id: 'title', type: 'title' as const, label: '公开版本', level: 1 as const }]
+    };
+    await saveSurveyDraft({ surveyId: 'demo', version: 1, document });
+    await publishSurveyDraft('demo');
+    await saveSurveyDraft({
+      surveyId: 'demo',
+      version: 2,
+      document: { ...document, title: '新版草稿', blocks: [], meta: { ...document.meta, version: 2 } }
+    });
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    const page = await EditorPage({ params });
+    const markup = renderToString(page);
+    expect(markup).toContain('公开版本');
+    expect(markup).not.toContain('新版草稿');
+    expect(markup).not.toContain('正在载入问卷编辑器');
+    expect(fetchMock).not.toHaveBeenCalled();
+    render(page);
+    expect(screen.getByRole('heading', { name: '公开版本' })).toBeInTheDocument();
+    expect(screen.getByLabelText('问卷标题')).toBeDisabled();
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/surveys/demo')).toBe(false);
+  });
+
+  it('keeps private titles out of metadata and the page for other visitors', async () => {
+    vi.spyOn(access, 'getPageSurveyScope').mockResolvedValue({ isolated: true, visitorId: 'bob' });
+    await saveSurveyDraft({
+      surveyId: 'demo', version: 1, ownerVisitorId: 'alice',
+      document: { ...createEmptySurvey({ id: 'demo' }), title: '私人标题' }
+    });
+    expect((await generateMetadata({ params })).title).toBe('编辑问卷');
+    const page = await EditorPage({ params });
+    expect(page.props.initialData).toEqual({ status: 'forbidden' });
+    render(page);
+    expect(screen.getByText('无法编辑这份问卷')).toBeInTheDocument();
+  });
+
+  it('allows first save on missing ids and keeps query parameters for the editor', async () => {
+    const page = await EditorPage({ params, searchParams: Promise.resolve({ aiPrompt: ' 生成活动问卷 ', template: ' demo ' }) });
+    expect(page.props).toMatchObject({
+      initialData: { status: 'missing', document: { id: 'demo', blocks: [] } },
+      initialAiPrompt: '生成活动问卷',
+      initialTemplateKey: 'demo'
+    });
+  });
+
+  it('shows a retry notice when the database is unavailable', async () => {
+    setSqlPoolForTests({ query: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')) });
+    render(await EditorPage({ params }));
+    expect(screen.getByRole('heading', { name: '演示数据库暂时不可用' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '刷新重试' })).toHaveAttribute('href', '/editor/demo');
+  });
+});
 
 describe('EditorWorkspace', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('opens initial data synchronously and saves the supplied draft without a detail GET', async () => {
+    const document = { ...createEmptySurvey({ id: 'demo' }), title: '服务端草稿' };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) =>
+      init?.method === 'PUT' ? Response.json({ version: 1 }) : new Response(null, { status: 404 })
+    );
+    render(
+      <EditorWorkspace
+        surveyId="demo"
+        initialData={{ status: 'ready', document, version: 1, published: null, responseCount: 0, readOnly: false }}
+      />
+    );
+    expect(screen.getByLabelText('问卷标题')).toHaveValue('服务端草稿');
+    expect(screen.queryByRole('status', { name: '正在载入问卷编辑器' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存问卷' }));
+    await screen.findByText('草稿已保存 v1');
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/surveys/demo')).toEqual([
+      ['/api/surveys/demo', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ document }) })]
+    ]);
+  });
+
+  it('opens a server-provided sample in read-only mode without a detail GET', () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    render(
+      <EditorWorkspace
+        surveyId="demo"
+        initialData={{
+          status: 'ready', version: 1, document: createEmptySurvey({ id: 'demo' }),
+          responseCount: 0, published: null, readOnly: true
+        }}
+      />
+    );
+    expect(screen.getByRole('button', { name: '复制为我的问卷' })).toBeEnabled();
+    expect(screen.getByLabelText('问卷标题')).toBeDisabled();
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/surveys/demo')).toBe(false);
   });
 
   it('loads the persisted survey before rendering the editor shell', async () => {
@@ -46,7 +154,8 @@ describe('EditorWorkspace', () => {
 
     render(<EditorWorkspace surveyId="demo" />);
 
-    expect(screen.getByText('正在加载问卷...')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '正在载入问卷编辑器' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText('正在加载问卷...')).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: '已保存标题' })).toBeInTheDocument();
     expect(screen.getByText(/草稿已加载/)).toBeInTheDocument();
     expect(screen.queryByText('已收集 2 份答卷')).not.toBeInTheDocument();

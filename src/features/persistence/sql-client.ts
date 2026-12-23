@@ -115,11 +115,10 @@ export async function ensureSqlSchema() {
       )
     `);
 
-    await sql('alter table wenjuan_surveys add column if not exists owner_visitor_id text null');
-    await sql('alter table wenjuan_surveys add column if not exists closed_at timestamptz null');
-    await sql('create index if not exists wenjuan_surveys_owner_idx on wenjuan_surveys (owner_visitor_id)');
-
-    await sql(`
+    const addOwner = 'alter table wenjuan_surveys add column if not exists owner_visitor_id text null';
+    const addClosedAt = 'alter table wenjuan_surveys add column if not exists closed_at timestamptz null';
+    const ownerIndex = 'create index if not exists wenjuan_surveys_owner_idx on wenjuan_surveys (owner_visitor_id)';
+    const responses = `
       create table if not exists wenjuan_responses (
         response_id text primary key,
         survey_id text not null references wenjuan_surveys(survey_id) on delete cascade,
@@ -127,9 +126,9 @@ export async function ensureSqlSchema() {
         answers jsonb not null,
         submitted_at timestamptz not null
       )
-    `);
+    `;
 
-    await sql(`
+    const usageEvents = `
       create table if not exists wenjuan_demo_usage_events (
         id bigserial primary key,
         event_type text not null,
@@ -138,15 +137,31 @@ export async function ensureSqlSchema() {
         survey_id text null,
         created_at timestamptz not null
       )
-    `);
+    `;
 
-    await sql(`
+    const maintenance = `
       create table if not exists wenjuan_demo_maintenance (
         key text primary key,
         value text not null,
         updated_at timestamptz not null
       )
-    `);
+    `;
+
+    // Send static DDL in one more round trip. The index needs the owner column
+    // on older databases, so keep both commands on the same connection in order.
+    if (!testPool) {
+      await sql([addOwner, addClosedAt, ownerIndex, responses, usageEvents, maintenance].join(';\n'));
+      return;
+    }
+
+    // The in-memory adapter receives one statement per query.
+    await Promise.all([
+      sql(addOwner).then(() => sql(ownerIndex)),
+      sql(addClosedAt),
+      sql(responses),
+      sql(usageEvents),
+      sql(maintenance)
+    ]);
   })();
 
   try {

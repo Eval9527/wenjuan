@@ -571,30 +571,53 @@ export function AiAssistantPanel({
 
       {conversationHistory.length > 0 ? (
         <div
-          className="flex items-center justify-between gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1d4ed8]"
+          className="flex flex-col gap-2 rounded-xl border border-[#4f46e5]/18 bg-[#eef2ff]/45 p-3"
           data-testid="ai-conversation-context"
         >
-          <span>本轮对话上下文（{conversationRounds} 轮）</span>
-          <button
-            className="font-[600] text-[#1d4ed8] underline-offset-2 hover:underline disabled:opacity-50"
-            disabled={interactionDisabled}
-            onClick={() => setConversationHistory([])}
-            type="button"
-          >
-            清空上下文
-          </button>
+          <div className="flex items-center justify-between gap-2 text-xs text-[#4338ca]">
+            <span className="font-[600]">本轮对话上下文（{conversationRounds} 轮）</span>
+            <button
+              className="font-[600] text-[#4338ca] underline-offset-2 hover:underline disabled:opacity-50"
+              disabled={interactionDisabled}
+              onClick={() => setConversationHistory([])}
+              type="button"
+            >
+              清空上下文
+            </button>
+          </div>
+          <div className="flex max-h-36 flex-col gap-1.5 overflow-y-auto pr-0.5">
+            {conversationHistory
+              .filter((turn) => turn.role === 'user')
+              .map((turn, index) => (
+                <div
+                  className="self-end max-w-[95%] rounded-lg bg-[#18181b] px-2.5 py-1.5 text-xs leading-5 text-white"
+                  key={`user-${index}`}
+                >
+                  {turn.content}
+                </div>
+              ))}
+          </div>
         </div>
       ) : null}
 
       <label className="ui-field">
-        <span className="ui-field-label">AI 指令</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="ui-field-label">AI 指令</span>
+          <span className="text-[11px] text-[#9b9a94]">⌘ + Enter 生成</span>
+        </div>
         <textarea
           aria-label="AI prompt"
           className="ui-textarea"
           disabled={interactionDisabled}
           onChange={(event) => setPrompt(event.target.value)}
-          placeholder="例如：生成一个用户满意度问卷，先给我一个标题、姓名填写、满意度单选和改进方向多选。"
-          rows={8}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && prompt.trim() && !interactionDisabled) {
+              event.preventDefault();
+              void requestChanges();
+            }
+          }}
+          placeholder="例如：生成一个用户满意度问卷，先给我一个标题、姓名填写、满意度评分和改进方向多选。"
+          rows={5}
           value={prompt}
         />
       </label>
@@ -633,25 +656,48 @@ export function AiAssistantPanel({
         type="button"
       >
         <span className="flex items-center justify-center gap-2">
-          <span aria-hidden="true" className="ai-button-spark">✦</span>
-          {isLoading ? '生成中...' : '生成修改建议'}
+          {isLoading ? (
+            <span aria-hidden="true" className="home-loading-dot home-loading-dot--light" />
+          ) : (
+            <svg
+              aria-hidden="true"
+              className="ai-button-spark"
+              fill="none"
+              height="15"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              viewBox="0 0 24 24"
+              width="15"
+            >
+              <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3Z" />
+            </svg>
+          )}
+          {isLoading ? '正在推演修改...' : '生成修改建议'}
         </span>
       </button>
 
       {isLoading || isGenerating ? (
         <div className="ai-generation-hint" role="status">
-          <div className="space-y-1">
-            <p className="m-0 text-xs leading-5 text-[#475569]">
-              {survey.blocks.length === 0
-                ? '当前问卷为空，生成完成后会直接放到画布里。'
-                : '这一步不会直接修改问卷，生成后会先给你预览。'}
-            </p>
-            <p className="m-0 text-xs leading-5 text-[#64748b]">如果觉得等太久，可以中断后换个说法再试。</p>
+          <div className="flex items-start gap-2.5">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#4f46e5]"
+            />
+            <div className="space-y-0.5">
+              <p className="m-0 text-xs font-[600] leading-5 text-[#141413]">
+                {survey.blocks.length === 0
+                  ? '当前问卷为空，生成完成后会直接放到画布里。'
+                  : '这一步不会直接修改问卷，生成后会先给你预览。'}
+              </p>
+              <p className="m-0 text-[11.5px] leading-5 text-[#6b6b66]">如果觉得等太久，可以中断后换个说法再试。</p>
+            </div>
           </div>
           {liveOperations.length ? (
-            <div className="space-y-1" data-testid="ai-live-operations">
-              <p className="m-0 text-xs font-[600] leading-5 text-[#334155]">AI 已给出 {liveOperations.length} 条修改</p>
-              <ol aria-label="AI 正在生成的修改" className="m-0 max-h-40 list-decimal overflow-auto pl-5 text-xs leading-5 text-[#475569]">
+            <div className="space-y-1.5 rounded-lg border border-black/6 bg-white/80 p-2.5" data-testid="ai-live-operations">
+              <p className="m-0 text-xs font-[600] leading-5 text-[#4338ca]">AI 已给出 {liveOperations.length} 条修改</p>
+              <ol aria-label="AI 正在生成的修改" className="m-0 max-h-40 list-decimal space-y-1 overflow-auto pl-4 text-xs leading-5 text-[#44443f]">
                 {liveOperations.map((description, index) => (
                   <li key={`${index}-${description}`}>{description}</li>
                 ))}
@@ -664,9 +710,9 @@ export function AiAssistantPanel({
         </div>
       ) : null}
 
-      {error ? <p className="m-0 text-sm text-[#b42318]">{error}</p> : null}
+      {error ? <p className="m-0 rounded-xl border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-sm text-[#b42318]">{error}</p> : null}
       {notice ? (
-        <div className="ui-panel-soft border-[#bfdbfe] bg-[#eff6ff] p-3 text-sm leading-6 text-[#1d4ed8]">
+        <div className="ui-panel-soft border-[#c7d2fe] bg-[#eef2ff]/60 p-3 text-sm leading-6 text-[#4338ca]">
           {notice}
         </div>
       ) : null}

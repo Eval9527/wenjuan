@@ -1,5 +1,6 @@
 import {
   getRouteSurveyScope,
+  getSurveyWorkspaceInScope,
   resolveSurveyAccess,
   sampleReadOnlyResponse,
   surveyForbiddenResponse
@@ -15,9 +16,7 @@ import { surveyDocumentSchema } from '@/features/survey-schema/schema';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
 import {
   deleteSurvey,
-  getLatestSurveyDraft,
   getPublishedSurvey,
-  listSurveyResponses,
   saveSurveyDraft,
   setSurveyCollectionClosed
 } from '@/features/persistence/repository';
@@ -27,33 +26,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ surv
 
   try {
     const demoContext = await getDemoRequestContext(request);
-    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+    const { status, ...workspace } = await getSurveyWorkspaceInScope(surveyId, getRouteSurveyScope(demoContext));
 
-    if (access === 'denied') {
+    if (status === 'forbidden') {
       return surveyForbiddenResponse(demoContext);
     }
 
-    const latestDraft = access === 'missing' ? null : await getLatestSurveyDraft(surveyId);
-
-    if (!latestDraft) {
+    if (status === 'missing') {
       return jsonWithDemoContext({ error: 'Survey draft not found' }, { status: 404 }, demoContext);
     }
 
-    const published = await getPublishedSurvey(surveyId);
-    const responses = await listSurveyResponses(surveyId);
-
-    return jsonWithDemoContext({
-      ...latestDraft,
-      readOnly: access === 'read',
-      responseCount: responses.length,
-      published: published
-        ? {
-            version: published.version,
-            publishedAt: published.publishedAt,
-            document: published.document
-          }
-        : null
-    }, undefined, demoContext);
+    return jsonWithDemoContext(workspace, undefined, demoContext);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return createDatabaseUnavailableResponse();

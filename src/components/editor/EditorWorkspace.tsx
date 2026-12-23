@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import EditorLoading from '@/app/editor/[surveyId]/loading';
+import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorShell, type EditorPersistenceState, type EditorPublishState } from '@/components/editor/EditorShell';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
@@ -26,23 +28,124 @@ function createPublishState(publishedVersion: number | null, hasUnpublishedChang
   };
 }
 
-export function EditorWorkspace({
-  surveyId,
-  initialAiPrompt,
-  initialTemplateKey
-}: {
+type WorkspaceProps = {
   surveyId: string;
   initialAiPrompt?: string;
   initialTemplateKey?: string;
-}) {
-  const [initialSurvey, setInitialSurvey] = useState<SurveyDocument | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isForbidden, setIsForbidden] = useState(false);
-  const [isSampleReadOnly, setIsSampleReadOnly] = useState(false);
-  const sampleReadOnlyRef = useRef(false);
-  const [persistenceState, setPersistenceState] = useState<EditorPersistenceState>({
-    status: 'idle',
-    message: '草稿尚未保存'
+};
+
+type EditableWorkspaceData =
+  | {
+      status: 'ready';
+      document: SurveyDocument;
+      version: number;
+      published: { version: number; publishedAt?: string; document: SurveyDocument } | null;
+      responseCount: number;
+      readOnly: boolean;
+    }
+  | { status: 'missing'; document?: SurveyDocument };
+
+export type EditorWorkspaceInitialData =
+  | EditableWorkspaceData
+  | { status: 'forbidden' }
+  | { status: 'unavailable' };
+
+type LoadFailure = { status: 'error'; message: string };
+
+async function fetchWorkspace(surveyId: string): Promise<EditorWorkspaceInitialData | LoadFailure> {
+  try {
+    const response = await fetch(`/api/surveys/${surveyId}`);
+    if (response.status === 404) return { status: 'missing' };
+    if (response.status === 403) return { status: 'forbidden' };
+    if (!response.ok) throw new Error('Survey load failed');
+
+    const payload = await response.json();
+    const document = surveyDocumentSchema.parse(payload.document);
+    return {
+      status: 'ready',
+      document,
+      version: payload.version ?? document.meta.version,
+      readOnly: payload.readOnly === true,
+      published: payload.published?.document
+        ? { version: payload.published.version, document: surveyDocumentSchema.parse(payload.published.document) }
+        : null,
+      responseCount: typeof payload.responseCount === 'number' ? payload.responseCount : 0
+    };
+  } catch (error) {
+    return { status: 'error', message: error instanceof Error ? '加载失败，已回退为空白问卷' : '加载失败' };
+  }
+}
+
+export function EditorWorkspace({
+  initialData,
+  ...props
+}: WorkspaceProps & { initialData?: EditorWorkspaceInitialData }) {
+  const { surveyId } = props;
+  const [fetched, setFetched] = useState<{ surveyId: string; data: EditorWorkspaceInitialData | LoadFailure }>();
+
+  useEffect(() => {
+    if (initialData) return;
+    let cancelled = false;
+    void fetchWorkspace(surveyId).then((data) => {
+      if (!cancelled) setFetched({ surveyId, data });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialData, surveyId]);
+
+  const data = initialData ?? (fetched?.surveyId === surveyId ? fetched.data : undefined);
+  if (!data) return <EditorLoading />;
+  if (data.status === 'unavailable') {
+    return <DatabaseUnavailableNotice retryHref={`/editor/${encodeURIComponent(surveyId)}`} />;
+  }
+  if (data.status === 'forbidden') {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: '#eef2f8',
+          color: '#101828'
+        }}
+      >
+        <div className="ui-panel" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
+          <strong>无法编辑这份问卷</strong>
+          <p style={{ margin: '8px 0 16px', color: '#667085' }}>
+            这份问卷属于其他访客，只能在创建它的浏览器中编辑。
+          </p>
+          <Link className="ui-btn ui-btn-primary" href="/">
+            返回工作台
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  return <WorkspaceEditor {...props} data={data} key={surveyId} />;
+}
+
+function WorkspaceEditor({
+  surveyId,
+  initialAiPrompt,
+  initialTemplateKey,
+  data
+}: WorkspaceProps & { data: EditableWorkspaceData | LoadFailure }) {
+  const ready = data.status === 'ready' ? data : null;
+  const published = ready?.published;
+  const isSampleReadOnly = ready?.readOnly ?? false;
+  const [initialSurvey] = useState(() =>
+    published?.document ?? (data.status === 'error' ? undefined : data.document) ?? createEmptySurvey({ id: surveyId })
+  );
+  const [persistenceState, setPersistenceState] = useState<EditorPersistenceState>(() => {
+    if (data.status === 'error') return data;
+    if (data.status === 'missing') return { status: 'idle', message: '新问卷，等待首次保存' };
+    return {
+      status: 'saved',
+      message: published ? '已加载已发布版本，只读预览' : isSampleReadOnly ? '示例问卷，只读预览' : '草稿已加载'
+    };
   });
   const allowHistoryBackRef = useRef(false);
   const pushedHistoryGuardRef = useRef(false);
@@ -94,13 +197,14 @@ export function EditorWorkspace({
     };
   }, [persistenceState.status]);
 
-  const [publishState, setPublishState] = useState<EditorPublishState>(createPublishState(null));
-  const [responseCount, setResponseCount] = useState(0);
+  const [publishState, setPublishState] = useState<EditorPublishState>(() =>
+    createPublishState(published?.version ?? null, Boolean(ready && published && ready.version > published.version))
+  );
   const [toastMessage, setToastMessage] = useState('');
-  const latestSurveyRef = useRef<SurveyDocument | null>(null);
+  const latestSurveyRef = useRef(initialSurvey);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSequenceRef = useRef(0);
-  const publishedVersionRef = useRef<number | null>(null);
+  const publishedVersionRef = useRef<number | null>(published?.version ?? null);
   const publishReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -116,103 +220,7 @@ export function EditorWorkspace({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function loadSurvey() {
-      setIsLoading(true);
-
-      try {
-        const response = await fetch(`/api/surveys/${surveyId}`);
-
-        if (response.status === 404) {
-          if (cancelled) {
-            return;
-          }
-
-          const emptySurvey = createEmptySurvey({ id: surveyId });
-          setInitialSurvey(emptySurvey);
-          latestSurveyRef.current = emptySurvey;
-          setPersistenceState({
-            status: 'idle',
-            message: '新问卷，等待首次保存'
-          });
-          publishedVersionRef.current = null;
-          setPublishState(createPublishState(null));
-          setResponseCount(0);
-          return;
-        }
-
-        if (response.status === 403) {
-          if (!cancelled) {
-            setIsForbidden(true);
-          }
-          return;
-        }
-
-        if (!response.ok) {
-          throw new Error('Survey load failed');
-        }
-
-        const payload = await response.json();
-        const draftDocument = surveyDocumentSchema.parse(payload.document);
-        const publishedDocument = payload.published?.document
-          ? surveyDocumentSchema.parse(payload.published.document)
-          : null;
-        const document = publishedDocument ?? draftDocument;
-
-        if (cancelled) {
-          return;
-        }
-
-        sampleReadOnlyRef.current = payload.readOnly === true;
-        setIsSampleReadOnly(sampleReadOnlyRef.current);
-        setInitialSurvey(document);
-        latestSurveyRef.current = document;
-        publishedVersionRef.current =
-          typeof payload.published?.version === 'number' ? payload.published.version : null;
-        setPersistenceState({
-          status: 'saved',
-          message: publishedDocument
-            ? '已加载已发布版本，只读预览'
-            : sampleReadOnlyRef.current
-              ? '示例问卷，只读预览'
-              : '草稿已加载'
-        });
-        setPublishState(
-          createPublishState(
-            publishedVersionRef.current,
-            Boolean(publishedVersionRef.current && draftDocument.meta.version > publishedVersionRef.current)
-          )
-        );
-        setResponseCount(typeof payload.responseCount === 'number' ? payload.responseCount : 0);
-
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-
-        const emptySurvey = createEmptySurvey({ id: surveyId });
-        setInitialSurvey(emptySurvey);
-        latestSurveyRef.current = emptySurvey;
-        setPersistenceState({
-          status: 'error',
-          message: error instanceof Error ? '加载失败，已回退为空白问卷' : '加载失败'
-        });
-        publishedVersionRef.current = null;
-        setPublishState(createPublishState(null));
-        setResponseCount(0);
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void loadSurvey();
-
     return () => {
-      cancelled = true;
-
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
       }
@@ -225,7 +233,7 @@ export function EditorWorkspace({
         clearTimeout(toastTimerRef.current);
       }
     };
-  }, [returnToPreviousPageOrHome, surveyId]);
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -239,15 +247,11 @@ export function EditorWorkspace({
 
   const saveLatestSurvey = useCallback(
     async ({ manual = false }: { manual?: boolean } = {}) => {
-      if (publishedVersionRef.current || sampleReadOnlyRef.current) {
+      if (publishedVersionRef.current || isSampleReadOnly) {
         return null;
       }
 
       const survey = latestSurveyRef.current;
-      if (!survey) {
-        return null;
-      }
-
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
@@ -311,12 +315,12 @@ export function EditorWorkspace({
         throw error;
       }
     },
-    [showToast, surveyId]
+    [isSampleReadOnly, showToast, surveyId]
   );
 
   const handleSurveyChange = useCallback(
     (survey: SurveyDocument) => {
-      if (publishedVersionRef.current || sampleReadOnlyRef.current) {
+      if (publishedVersionRef.current || isSampleReadOnly) {
         return;
       }
 
@@ -340,7 +344,7 @@ export function EditorWorkspace({
         void saveLatestSurvey();
       }, AUTOSAVE_DELAY);
     },
-    [saveLatestSurvey]
+    [isSampleReadOnly, saveLatestSurvey]
   );
 
   const handleManualSave = useCallback(() => {
@@ -389,50 +393,6 @@ export function EditorWorkspace({
     }
   }, [returnToPreviousPageOrHome, saveLatestSurvey, showToast, surveyId]);
 
-  if (isForbidden) {
-    return (
-      <main
-        style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeItems: 'center',
-          padding: 24,
-          background: '#eef2f8',
-          color: '#101828'
-        }}
-      >
-        <div className="ui-panel" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
-          <strong>无法编辑这份问卷</strong>
-          <p style={{ margin: '8px 0 16px', color: '#667085' }}>
-            这份问卷属于其他访客，只能在创建它的浏览器中编辑。
-          </p>
-          <Link className="ui-btn ui-btn-primary" href="/">
-            返回工作台
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
-  if (isLoading || !initialSurvey) {
-    return (
-      <main
-        style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeItems: 'center',
-          background: '#eef2f8',
-          color: '#101828'
-        }}
-      >
-        <div style={{ textAlign: 'center' }}>
-          <strong>正在加载问卷...</strong>
-          <p style={{ margin: '8px 0 0', color: '#667085' }}>准备草稿与编辑器状态。</p>
-        </div>
-      </main>
-    );
-  }
-
   return (
     <EditorShell
       initialSurvey={initialSurvey}
@@ -442,7 +402,7 @@ export function EditorWorkspace({
       onSurveyChange={handleSurveyChange}
       persistenceState={persistenceState}
       publishState={publishState}
-      responseCount={responseCount}
+      responseCount={ready?.responseCount ?? 0}
       sampleReadOnly={isSampleReadOnly}
       initialAiPrompt={initialAiPrompt}
       initialTemplateKey={initialTemplateKey}

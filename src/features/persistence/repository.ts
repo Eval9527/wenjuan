@@ -18,6 +18,28 @@ export type PublishedSurveyRecord = {
   closedAt?: string | null;
 };
 
+export type SurveyWorkspaceSnapshot = {
+  ownerVisitorId: string | null;
+  draft: SurveyDraftRecord;
+  published: PublishedSurveyRecord | null;
+  responseCount: number;
+};
+
+type DraftRow = {
+  survey_id: string;
+  current_version: number;
+  draft_document: SurveyDocument;
+  updated_at: Date | string;
+};
+
+type PublishedRow = {
+  survey_id: string;
+  published_version: number | null;
+  published_document: SurveyDocument | null;
+  published_at: Date | string | null;
+  closed_at: Date | string | null;
+};
+
 export type SurveyListItem = {
   surveyId: string;
   title: string;
@@ -127,29 +149,7 @@ export async function getSurveyOwnership(surveyId: string): Promise<{ ownerVisit
   return row ? { ownerVisitorId: row.owner_visitor_id ?? null } : null;
 }
 
-export async function getLatestSurveyDraft(surveyId: string): Promise<SurveyDraftRecord | null> {
-  await ensureSqlSchema();
-
-  const result = await sql<{
-    survey_id: string;
-    current_version: number;
-    draft_document: SurveyDocument;
-    updated_at: Date | string;
-  }>(
-    `
-      select survey_id, current_version, draft_document, updated_at
-      from wenjuan_surveys
-      where survey_id = $1
-      limit 1
-    `,
-    [surveyId]
-  );
-  const row = result.rows[0];
-
-  if (!row) {
-    return null;
-  }
-
+function toDraftRecord(row: DraftRow): SurveyDraftRecord {
   return {
     surveyId: row.survey_id,
     version: row.current_version,
@@ -158,26 +158,7 @@ export async function getLatestSurveyDraft(surveyId: string): Promise<SurveyDraf
   };
 }
 
-export async function getPublishedSurvey(surveyId: string): Promise<PublishedSurveyRecord | null> {
-  await ensureSqlSchema();
-
-  const result = await sql<{
-    survey_id: string;
-    published_version: number | null;
-    published_document: SurveyDocument | null;
-    published_at: Date | string | null;
-    closed_at: Date | string | null;
-  }>(
-    `
-      select survey_id, published_version, published_document, published_at, closed_at
-      from wenjuan_surveys
-      where survey_id = $1
-      limit 1
-    `,
-    [surveyId]
-  );
-  const row = result.rows[0];
-
+function toPublishedRecord(row: PublishedRow | undefined): PublishedSurveyRecord | null {
   if (!row?.published_version || !row.published_document || !row.published_at) {
     return null;
   }
@@ -188,6 +169,65 @@ export async function getPublishedSurvey(surveyId: string): Promise<PublishedSur
     document: row.published_document,
     publishedAt: toIsoString(row.published_at),
     closedAt: row.closed_at ? toIsoString(row.closed_at) : null
+  };
+}
+
+export async function getLatestSurveyDraft(surveyId: string): Promise<SurveyDraftRecord | null> {
+  await ensureSqlSchema();
+  const result = await sql<DraftRow>(
+    `
+      select survey_id, current_version, draft_document, updated_at
+      from wenjuan_surveys
+      where survey_id = $1
+      limit 1
+    `,
+    [surveyId]
+  );
+  const row = result.rows[0];
+  return row ? toDraftRecord(row) : null;
+}
+
+export async function getPublishedSurvey(surveyId: string): Promise<PublishedSurveyRecord | null> {
+  await ensureSqlSchema();
+  const result = await sql<PublishedRow>(
+    `
+      select survey_id, published_version, published_document, published_at, closed_at
+      from wenjuan_surveys
+      where survey_id = $1
+      limit 1
+    `,
+    [surveyId]
+  );
+  return toPublishedRecord(result.rows[0]);
+}
+
+export async function getSurveyWorkspaceSnapshot(surveyId: string): Promise<SurveyWorkspaceSnapshot | null> {
+  await ensureSqlSchema();
+  // pg-mem requires explicit grouping for every projected survey column.
+  const result = await sql<DraftRow & PublishedRow & {
+    owner_visitor_id: string | null;
+    response_count: string | number;
+  }>(
+    `
+      select s.survey_id, s.owner_visitor_id, s.current_version, s.draft_document, s.updated_at,
+             s.published_version, s.published_document, s.published_at, s.closed_at,
+             count(r.response_id) as response_count
+      from wenjuan_surveys s
+      left join wenjuan_responses r on r.survey_id = s.survey_id
+      where s.survey_id = $1
+      group by s.survey_id, s.owner_visitor_id, s.current_version, s.draft_document, s.updated_at,
+               s.published_version, s.published_document, s.published_at, s.closed_at
+    `,
+    [surveyId]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+
+  return {
+    ownerVisitorId: row.owner_visitor_id,
+    draft: toDraftRecord(row),
+    published: toPublishedRecord(row),
+    responseCount: Number(row.response_count)
   };
 }
 
@@ -421,22 +461,27 @@ export async function listSurveyResponses(surveyId: string): Promise<SurveyRespo
   }));
 }
 
-export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}): Promise<SurveyListItem[]> {
+type SurveyListRow = {
+  survey_id: string;
+  owner_visitor_id: string | null;
+  title: string;
+  current_version: number;
+  updated_at: Date | string;
+  published_version: number | null;
+  published_at: Date | string | null;
+  closed_at: Date | string | null;
+  response_count: string | number;
+};
+
+async function querySurveyDrafts(ownerVisitorIds?: string[]) {
   await ensureSqlSchema();
 
-  const result = await sql<{
-    survey_id: string;
-    title: string;
-    current_version: number;
-    updated_at: Date | string;
-    published_version: number | null;
-    published_at: Date | string | null;
-    closed_at: Date | string | null;
-    response_count: string | number;
-  }>(
+  // Explicit boolean comparison avoids pg-mem treating an indexed ANY array as one scalar.
+  const result = await sql<SurveyListRow>(
     `
     select
       surveys.survey_id,
+      surveys.owner_visitor_id,
       surveys.title,
       surveys.current_version,
       surveys.updated_at,
@@ -446,14 +491,19 @@ export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}
       count(responses.response_id) as response_count
     from wenjuan_surveys surveys
     left join wenjuan_responses responses on responses.survey_id = surveys.survey_id
-    where ($1::text is null or surveys.owner_visitor_id = $1)
-    group by surveys.survey_id, surveys.title, surveys.current_version, surveys.updated_at, surveys.published_version, surveys.published_at, surveys.closed_at
+    ${ownerVisitorIds ? 'where (surveys.owner_visitor_id = any($1::text[])) = true' : ''}
+    group by surveys.survey_id, surveys.owner_visitor_id, surveys.title, surveys.current_version, surveys.updated_at,
+             surveys.published_version, surveys.published_at, surveys.closed_at
     order by surveys.updated_at desc
   `,
-    [options.ownerVisitorId ?? null]
+    ownerVisitorIds ? [ownerVisitorIds] : []
   );
 
-  return result.rows.map((row) => ({
+  return result.rows;
+}
+
+function toSurveyListItem(row: SurveyListRow): SurveyListItem {
+  return {
     surveyId: row.survey_id,
     title: row.title,
     currentVersion: row.current_version,
@@ -462,5 +512,18 @@ export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}
     publishedAt: row.published_at ? toIsoString(row.published_at) : null,
     closedAt: row.closed_at ? toIsoString(row.closed_at) : null,
     responseCount: Number(row.response_count)
-  }));
+  };
+}
+
+export async function listSurveyDraftsByOwners(
+  ownerVisitorIds: string[]
+): Promise<Array<SurveyListItem & { ownerVisitorId: string | null }>> {
+  if (!ownerVisitorIds.length) return [];
+  const rows = await querySurveyDrafts(ownerVisitorIds);
+  return rows.map((row) => ({ ...toSurveyListItem(row), ownerVisitorId: row.owner_visitor_id }));
+}
+
+export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}): Promise<SurveyListItem[]> {
+  const rows = await querySurveyDrafts(options.ownerVisitorId === undefined ? undefined : [options.ownerVisitorId]);
+  return rows.map(toSurveyListItem);
 }

@@ -61,9 +61,9 @@ function ChoiceBar({
           {count} 票 · <span>{percentage}%</span>
         </span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-[#eef2f6]" aria-hidden="true">
+      <div className="h-2 overflow-hidden rounded-full bg-[#f0eee9]" aria-hidden="true">
         <div
-          className="h-full rounded-full bg-[#2563eb]"
+          className="h-full rounded-full bg-gradient-to-r from-[#18181b] to-[#4f46e5] transition-all duration-300"
           style={{ width: `${percentage}%` }}
         />
       </div>

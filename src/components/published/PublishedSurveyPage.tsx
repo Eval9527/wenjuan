@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ShareQrModal } from '@/components/surveys/ShareQrModal';
+import { isQuestionBlock } from '@/features/block-library/definitions';
 import { SurveyRenderer } from '@/features/renderer/SurveyRenderer';
 import type { RendererMode } from '@/features/renderer/renderers';
 import { buildSurveySubmissionCookie } from '@/features/responses/submission-cookie';
@@ -32,6 +35,20 @@ function toAnswerPayload(formData: FormData) {
   return answers;
 }
 
+function countAnsweredQuestions(form: HTMLFormElement, questionIds: Set<string>) {
+  const answers = toAnswerPayload(new FormData(form));
+  let answered = 0;
+
+  for (const id of questionIds) {
+    const val = answers[id];
+    if (Array.isArray(val) ? val.some((item) => item.trim().length > 0) : typeof val === 'string' && val.trim().length > 0) {
+      answered += 1;
+    }
+  }
+
+  return answered;
+}
+
 export function PublishedSurveyPage({
   surveyId,
   document,
@@ -45,7 +62,19 @@ export function PublishedSurveyPage({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [rendererMode, setRendererMode] = useState<RendererMode>('published-desktop');
+  const [answeredCount, setAnsweredCount] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
+  const [closeHint, setCloseHint] = useState('');
+  const formRef = useRef<HTMLFormElement | null>(null);
   const isCompact = rendererMode === 'published-mobile';
+
+  const questionIds = useMemo(
+    () => new Set(document.blocks.filter(isQuestionBlock).map((block) => block.id)),
+    [document.blocks]
+  );
+  const totalQuestions = questionIds.size;
+  const progressPercent = totalQuestions > 0 ? Math.min(100, Math.round((answeredCount / totalQuestions) * 100)) : 0;
 
   useEffect(() => {
     function syncRendererMode() {
@@ -60,15 +89,38 @@ export function PublishedSurveyPage({
     };
   }, []);
 
+  const syncProgress = useCallback(() => {
+    if (!formRef.current) {
+      return;
+    }
+
+    setAnsweredCount(countAnsweredQuestions(formRef.current, questionIds));
+  }, [questionIds]);
+
+  function handleOpenShare() {
+    if (typeof window !== 'undefined') {
+      setShareUrl(new URL(`/f/${surveyId}`, window.location.origin).toString());
+    }
+    setShareOpen(true);
+  }
+
+  function handleClosePage() {
+    if (typeof window !== 'undefined') {
+      window.close();
+      setCloseHint('若浏览器未自动关闭窗口，请直接关闭当前标签页即可。');
+    }
+  }
+
   return (
     <main
+      className="published-survey-stage"
       style={{
         minHeight: '100vh',
-        padding: isCompact ? 0 : 24,
+        padding: isCompact ? 0 : '36px 24px 64px',
         background: 'var(--page-bg)',
         display: 'flex',
-        justifyContent: 'center',
-        alignItems: isCompact ? 'stretch' : 'flex-start'
+        flexDirection: 'column',
+        alignItems: 'center'
       }}
     >
       <div
@@ -79,29 +131,82 @@ export function PublishedSurveyPage({
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
-          borderRadius: isCompact ? 0 : 8,
+          borderRadius: isCompact ? 0 : 18,
           margin: 0
         }}
       >
+        {!submitted && totalQuestions > 0 ? (
+          <div className="published-progress" aria-label="作答进度">
+            <div className="published-progress__meta">
+              <span className="published-progress__title">{document.title}</span>
+              <span className="published-progress__count">
+                已完成 <strong>{answeredCount}</strong> / {totalQuestions} 题
+              </span>
+            </div>
+            <div className="published-progress__track" aria-hidden="true">
+              <div
+                className="published-progress__bar"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
+
         {submitted ? (
-          <section
-            style={{
-              padding: '60px 20px',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 16
-            }}
-          >
-            <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#ecfdf3', color: '#027a48', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32, marginBottom: 8 }}>✓</div>
-            <strong style={{ fontSize: 24, margin: 0 }}>提交成功，感谢填写</strong>
-            <p style={{ margin: 0, color: '#667085' }}>您的答卷已成功记录。</p>
+          <section className="published-success-card">
+            <div className="published-success-badge" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </div>
+            <div className="space-y-2">
+              <strong className="block text-[24px] font-[700] tracking-tight text-[#141413]">
+                提交成功，感谢填写
+              </strong>
+              <p className="m-0 text-[15px] leading-6 text-[#6b6b66]">
+                您的答卷已成功记录。
+              </p>
+              <p className="m-0 text-xs text-[#9b9a94]">
+                《{document.title}》
+              </p>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                className="ui-btn ui-btn-primary"
+                onClick={handleOpenShare}
+                type="button"
+              >
+                分享问卷给好友
+              </button>
+              <Link
+                className="ui-btn ui-btn-secondary"
+                href="/"
+              >
+                用 AI 制作同款问卷
+              </Link>
+              <button
+                className="ui-btn ui-btn-ghost"
+                onClick={handleClosePage}
+                type="button"
+              >
+                关闭页面
+              </button>
+            </div>
+
+            {closeHint ? (
+              <p className="m-0 text-xs text-[#6b6b66]" role="status">
+                {closeHint}
+              </p>
+            ) : null}
           </section>
         ) : (
           <form
+            ref={formRef}
             className="published-survey-form"
             data-testid="published-survey-form"
+            onChange={syncProgress}
+            onInput={syncProgress}
             onSubmit={async (event) => {
               event.preventDefault();
               setIsSubmitting(true);
@@ -118,7 +223,7 @@ export function PublishedSurveyPage({
                   })
                 });
 
-                if (response.status === 400 || response.status === 429) {
+                if (response.status === 400 || response.status === 403 || response.status === 429) {
                   const payload = await response.json().catch(() => null);
                   setError(typeof payload?.error === 'string' ? payload.error : '提交内容有误，请检查后重试');
                   return;
@@ -140,21 +245,37 @@ export function PublishedSurveyPage({
             style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
           >
             <SurveyRenderer document={document} mode={rendererMode} />
-            <div style={{ padding: '0 12px', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
-              {error ? <p style={{ margin: 0, color: '#b42318' }}>{error}</p> : null}
+            <div className="published-submit-footer">
+              {error ? (
+                <p className="m-0 rounded-xl border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-sm text-[#b42318]" role="alert">
+                  {error}
+                </p>
+              ) : null}
               <button
                 aria-label={isSubmitting ? '提交中' : document.settings.submitLabel}
-                className="ui-btn ui-btn-primary"
+                className="ui-btn ui-btn-primary w-full"
                 disabled={isSubmitting}
                 type="submit"
-                style={{ height: 44, fontSize: 16 }}
+                style={{ height: 48, fontSize: 15, borderRadius: 12 }}
               >
+                {isSubmitting ? <span aria-hidden="true" className="home-loading-dot home-loading-dot--light" /> : null}
                 {isSubmitting ? '提交中...' : document.settings.submitLabel}
               </button>
             </div>
           </form>
         )}
       </div>
+
+      <footer className="mt-6 text-center text-xs text-[#9b9a94]">
+        由 Wenjuan AI 问卷工作台提供支持
+      </footer>
+
+      <ShareQrModal
+        onClose={() => setShareOpen(false)}
+        open={shareOpen}
+        title={document.title}
+        url={shareUrl}
+      />
     </main>
   );
 }

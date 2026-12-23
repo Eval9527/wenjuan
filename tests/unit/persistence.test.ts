@@ -1,12 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
+import { GET as getSurvey } from '@/app/api/surveys/[surveyId]/route';
+import { listSurveysInScope } from '@/features/demo-mode/access';
+import { DEMO_SAMPLE_OWNER_ID } from '@/features/demo-mode/samples';
+import * as sqlClient from '@/features/persistence/sql-client';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import {
   getPublishedSurvey,
   getLatestSurveyDraft,
+  getSurveyWorkspaceSnapshot,
   listSurveyDrafts,
+  listSurveyDraftsByOwners,
   listSurveyResponses,
   publishSurveyDraft,
+  setSurveyCollectionClosed,
   submitSurveyResponse,
   saveSurveyDraft
 } from '@/features/persistence/repository';
@@ -14,6 +21,65 @@ import {
 describe('survey repository', () => {
   useSqlTestDatabase();
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('loads ownership, the draft, a frozen publication and only the response count in one query', async () => {
+    expect(await getSurveyWorkspaceSnapshot('missing')).toBeNull();
+    const document = createEmptySurvey({ id: 'demo' });
+    const first = await saveSurveyDraft({ surveyId: 'demo', version: 1, document, ownerVisitorId: 'alice' });
+    expect(await getSurveyWorkspaceSnapshot('demo')).toEqual({
+      draft: first, ownerVisitorId: 'alice', published: null, responseCount: 0
+    });
+
+    const published = await publishSurveyDraft('demo');
+    await submitSurveyResponse('demo', { name: '答卷内容' });
+    await submitSurveyResponse('demo', {});
+    const closed = await setSurveyCollectionClosed('demo', true);
+    const draft = await saveSurveyDraft({
+      surveyId: 'demo',
+      version: 2,
+      document: { ...document, title: '更新后的草稿', meta: { ...document.meta, version: 2 } }
+    });
+    const query = vi.spyOn(sqlClient, 'sql');
+    expect(await getSurveyWorkspaceSnapshot('demo')).toEqual({
+      draft, ownerVisitorId: 'alice', published: { ...published, closedAt: closed?.closedAt }, responseCount: 2
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).not.toContain('answers');
+
+    query.mockClear();
+    const result = await getSurvey(new Request('http://localhost/api/surveys/demo'), {
+      params: Promise.resolve({ surveyId: 'demo' })
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(await result.json()).toEqual({
+      ...draft,
+      published: { document, publishedAt: published.publishedAt, version: 1 },
+      responseCount: 2,
+      readOnly: false
+    });
+  });
+
+  it('fetches visitors and samples together while keeping owner ids out of the scoped result', async () => {
+    for (const [surveyId, ownerVisitorId] of [
+      ['wj-sample02', DEMO_SAMPLE_OWNER_ID], ['wj-sample01', DEMO_SAMPLE_OWNER_ID], ['mine', 'alice'], ['other', 'bob']
+    ]) {
+      await saveSurveyDraft({ surveyId, ownerVisitorId, version: 1, document: createEmptySurvey({ id: surveyId }) });
+    }
+    expect(await listSurveyDraftsByOwners([])).toEqual([]);
+    expect(await listSurveyDraftsByOwners(['alice'])).toEqual([
+      expect.objectContaining({ surveyId: 'mine', ownerVisitorId: 'alice' })
+    ]);
+    const query = vi.spyOn(sqlClient, 'sql');
+    const scoped = await listSurveysInScope({ isolated: true, visitorId: 'alice' });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][1]).toEqual([['alice', DEMO_SAMPLE_OWNER_ID]]);
+    expect(scoped.map((item) => item.surveyId)).toEqual(['mine', 'wj-sample01', 'wj-sample02']);
+    expect(scoped.map((item) => Boolean(item.isSample))).toEqual([false, true, true]);
+    for (const item of scoped) expect(item).not.toHaveProperty('ownerVisitorId');
+  });
 
   it('persists a survey draft version', async () => {
     const document = createEmptySurvey({ id: 'demo' });

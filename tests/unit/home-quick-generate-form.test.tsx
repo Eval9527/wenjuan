@@ -72,4 +72,23 @@ describe('HomeQuickGenerateForm', () => {
     expect(screen.getByRole('link', { name: '正在创建...' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('link', { name: '正在创建...' })).toHaveAttribute('href', '/new?template=worker-sleep');
   });
+
+  it('fills the textarea when clicking quick prompt suggestions and submits on Cmd+Enter', () => {
+    render(<HomeQuickGenerateForm />);
+
+    const textarea = screen.getByLabelText('问卷生成需求');
+    fireEvent.click(screen.getByRole('button', { name: '员工满意度调研' }));
+
+    expect(textarea).toHaveValue('员工满意度调研');
+    expect(textarea).toHaveFocus();
+
+    const form = textarea.closest('form') as HTMLFormElement;
+    const submitSpy = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener('submit', submitSpy);
+
+    fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true });
+
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '正在创建...' })).toBeDisabled();
+  });
 });

@@ -87,8 +87,8 @@ const implementationNotes = [
 
 export default function ShowcasePage() {
   return (
-    <main className="min-h-screen bg-[#f3f5f8] text-[#101828]">
-      <section className="border-b border-[#d7dee8] bg-[#f8fafc]">
+    <main className="min-h-screen bg-[#f6f5f1] text-[#141413]">
+      <section className="border-b border-black/8 bg-[#faf9f6]">
         <div className="mx-auto grid w-full max-w-[1160px] gap-10 px-4 py-10 md:px-8 md:py-14 lg:grid-cols-[0.88fr_1.12fr] lg:items-center">
           <div className="flex flex-col gap-7">
             <span className="ui-kicker">产品功能展示</span>
@@ -110,7 +110,7 @@ export default function ShowcasePage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               {['AI 生成初稿', '人审后应用', '发布快照稳定'].map((item) => (
-                <div className="border-l-2 border-[#2563eb] bg-white px-4 py-3 text-[14px] font-[700] text-[#1e293b]" key={item}>
+                <div className="border-l-2 border-[#4f46e5] bg-white px-4 py-3 text-[14px] font-[700] text-[#141413] rounded-r-lg shadow-xs" key={item}>
                   {item}
                 </div>
               ))}

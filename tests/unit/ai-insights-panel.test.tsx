@@ -99,7 +99,8 @@ describe('SurveyAiInsightsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '生成 AI 洞察' }));
 
     expect(await screen.findByText('整体满意度高达 4.6 分')).toBeInTheDocument();
-    expect(screen.getByText('AI 生成 · Mimo 主模型')).toBeInTheDocument();
+    expect(screen.getByText('AI 深度分析')).toBeInTheDocument();
+    expect(screen.queryByText(/Mimo 主模型/)).not.toBeInTheDocument();
     expect(screen.getByText('以下为示例说明')).toBeInTheDocument();
     expect(screen.getByText('75% 受访者最常使用 AI 建卷')).toBeInTheDocument();
     expect(screen.getByText('模板丰富度')).toBeInTheDocument();
@@ -113,6 +114,43 @@ describe('SurveyAiInsightsPanel', () => {
         body: JSON.stringify({ surveyId: 'survey-123' })
       })
     );
+  });
+
+  it('shows multi-stage progress while generating and hides modelAlias for builtin summaries', async () => {
+    let resolveFetch!: (value: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    render(<SurveyAiInsightsPanel responseCount={6} surveyId="survey-builtin" />);
+
+    fireEvent.click(screen.getByRole('button', { name: '生成 AI 洞察' }));
+
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByText('汇总题项分布与评分均值')).toBeInTheDocument();
+    expect(screen.getByText('聚类开放文本与高频观点')).toBeInTheDocument();
+    expect(screen.getByText('提炼核心结论与行动建议')).toBeInTheDocument();
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({
+        headline: '已生成基础统计摘要',
+        summary: '当前使用内置规则整理关键指标。',
+        keyFindings: ['共收到 6 份答卷'],
+        openTextThemes: [],
+        recommendations: [],
+        source: 'builtin',
+        modelAlias: 'GLM-4-Flash-250414',
+        analyzedResponseCount: 6
+      })
+    } as Response);
+
+    expect(await screen.findByText('已生成基础统计摘要')).toBeInTheDocument();
+    expect(screen.getByText('统计摘要')).toBeInTheDocument();
+    expect(screen.queryByText(/GLM-4-Flash-250414/)).not.toBeInTheDocument();
   });
 });
 

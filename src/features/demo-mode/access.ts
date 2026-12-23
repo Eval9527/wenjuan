@@ -7,7 +7,13 @@ import {
   isDemoSampleOwner
 } from '@/features/demo-mode/samples';
 import { DEMO_VISITOR_COOKIE_NAME, verifySignedVisitorCookie } from '@/features/demo-mode/visitor';
-import { getSurveyOwnership, listSurveyDrafts, type SurveyListItem } from '@/features/persistence/repository';
+import {
+  getSurveyOwnership,
+  getSurveyWorkspaceSnapshot,
+  listSurveyDrafts,
+  listSurveyDraftsByOwners,
+  type SurveyListItem
+} from '@/features/persistence/repository';
 
 // Private/local deployments are single-tenant: no isolation. The public demo scopes
 // every management action to the signed visitor cookie.
@@ -49,26 +55,49 @@ export function getScopeOwnerVisitorId(scope: SurveyScope) {
   return scope.isolated ? scope.visitorId : null;
 }
 
+function accessForOwner(ownerVisitorId: string | null, scope: SurveyScope) {
+  if (!scope.isolated) {
+    return 'manage';
+  }
+
+  if (isDemoSampleOwner(ownerVisitorId)) {
+    return 'read';
+  }
+
+  return scope.visitorId && ownerVisitorId === scope.visitorId ? 'manage' : 'denied';
+}
+
 export async function resolveSurveyAccess(surveyId: string, scope: SurveyScope): Promise<SurveyAccess> {
   if (scope.isolated) {
     await ensureDemoSamples();
   }
 
   const ownership = await getSurveyOwnership(surveyId);
+  return ownership ? accessForOwner(ownership.ownerVisitorId, scope) : 'missing';
+}
 
-  if (!ownership) {
-    return 'missing';
+// Both the server-rendered editor and the API authorize the same snapshot.
+export async function getSurveyWorkspaceInScope(surveyId: string, scope: SurveyScope) {
+  if (scope.isolated && demoSampleCatalog.some((sample) => sample.surveyId === surveyId)) {
+    await ensureDemoSamples();
   }
 
-  if (!scope.isolated) {
-    return 'manage';
-  }
+  const snapshot = await getSurveyWorkspaceSnapshot(surveyId);
+  if (!snapshot) return { status: 'missing' as const };
 
-  if (isDemoSampleOwner(ownership.ownerVisitorId)) {
-    return 'read';
-  }
+  const access = accessForOwner(snapshot.ownerVisitorId, scope);
+  if (access === 'denied') return { status: 'forbidden' as const };
 
-  return scope.visitorId && ownership.ownerVisitorId === scope.visitorId ? 'manage' : 'denied';
+  const { draft, published, responseCount } = snapshot;
+  return {
+    status: 'ready' as const,
+    ...draft,
+    readOnly: access === 'read',
+    responseCount,
+    published: published
+      ? { version: published.version, publishedAt: published.publishedAt, document: published.document }
+      : null
+  };
 }
 
 // The visitor's own surveys first, then the shared samples, so a first visit is never empty.
@@ -79,18 +108,24 @@ export async function listSurveysInScope(scope: SurveyScope): Promise<SurveyList
 
   await ensureDemoSamples();
 
-  const own = scope.visitorId ? await listSurveyDrafts({ ownerVisitorId: scope.visitorId }) : [];
-  const samples = await listSurveyDrafts({ ownerVisitorId: DEMO_SAMPLE_OWNER_ID });
+  const rows = await listSurveyDraftsByOwners(
+    scope.visitorId ? [scope.visitorId, DEMO_SAMPLE_OWNER_ID] : [DEMO_SAMPLE_OWNER_ID]
+  );
+  const own: SurveyListItem[] = [];
+  const samples: SurveyListItem[] = [];
+  for (const { ownerVisitorId, ...survey } of rows) {
+    if (isDemoSampleOwner(ownerVisitorId)) {
+      samples.push({ ...survey, isSample: true });
+    } else if (scope.visitorId && ownerVisitorId === scope.visitorId) {
+      own.push(survey);
+    }
+  }
 
   const catalogOrder = new Map(demoSampleCatalog.map((sample, index) => [sample.surveyId, index]));
   const orderOf = (surveyId: string) => catalogOrder.get(surveyId) ?? demoSampleCatalog.length;
 
-  return [
-    ...own,
-    ...samples
-      .sort((left, right) => orderOf(left.surveyId) - orderOf(right.surveyId))
-      .map((survey) => ({ ...survey, isSample: true }))
-  ];
+  samples.sort((left, right) => orderOf(left.surveyId) - orderOf(right.surveyId));
+  return [...own, ...samples];
 }
 
 export function sampleReadOnlyResponse(context: DemoRequestContext | null) {

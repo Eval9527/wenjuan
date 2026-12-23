@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildPgPoolConfig, ensureSqlSchema, resetSqlClientForTests, setSqlPoolForTests } from '@/features/persistence/sql-client';
 
@@ -5,6 +6,7 @@ describe('sql client pool config', () => {
   afterEach(async () => {
     await resetSqlClientForTests();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('strips sslmode=require from pg connection strings and passes SSL explicitly', () => {
@@ -19,6 +21,26 @@ describe('sql client pool config', () => {
 
     expect(config.connectionString).toBe('postgresql://user:pass@localhost:5432/postgres');
     expect(config.ssl).toBeUndefined();
+  });
+
+  it('shares two production DDL requests across concurrent callers and migrates columns before indexing', async () => {
+    vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wenjuan_test');
+    const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
+    vi.spyOn(pg.Pool.prototype, 'query').mockImplementation(query);
+
+    await Promise.all([ensureSqlSchema(), ensureSqlSchema()]);
+    await ensureSqlSchema();
+
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0][0]).toContain('create table if not exists wenjuan_surveys');
+    const batch = query.mock.calls[1][0] as string;
+    expect(batch).toContain('add column if not exists owner_visitor_id');
+    expect(batch).toContain('add column if not exists closed_at');
+    expect(batch).toContain('create index if not exists wenjuan_surveys_owner_idx');
+    expect(batch.indexOf('add column if not exists owner_visitor_id')).toBeLessThan(batch.indexOf('create index'));
+    for (const table of ['wenjuan_responses', 'wenjuan_demo_usage_events', 'wenjuan_demo_maintenance']) {
+      expect(batch).toContain(`create table if not exists ${table}`);
+    }
   });
 
   it('retries transient terminated connections while preparing the schema', async () => {

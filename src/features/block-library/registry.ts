@@ -12,15 +12,19 @@ import {
   type RendererMode
 } from '@/features/renderer/renderers';
 
-type BlockRendererComponent = (props: { block: SurveyBlock; mode: RendererMode }) => ReactElement;
+type BlockRendererComponent = (props: {
+  block: SurveyBlock;
+  mode: RendererMode;
+  questionNumber?: number;
+}) => ReactElement;
 
 export const blockRegistry: Record<SurveyBlock['type'], BlockRendererComponent> = {
   title: TitleBlockRenderer as BlockRendererComponent,
   paragraph: ParagraphBlockRenderer as BlockRendererComponent,
   input: InputBlockRenderer as BlockRendererComponent,
   textarea: TextareaBlockRenderer as BlockRendererComponent,
-  select: SelectBlockRenderer as BlockRendererComponent,
-  rating: RatingBlockRenderer as BlockRendererComponent,
   singleChoice: SingleChoiceRenderer as BlockRendererComponent,
-  multiChoice: MultiChoiceRenderer as BlockRendererComponent
+  multiChoice: MultiChoiceRenderer as BlockRendererComponent,
+  select: SelectBlockRenderer as BlockRendererComponent,
+  rating: RatingBlockRenderer as BlockRendererComponent
 };

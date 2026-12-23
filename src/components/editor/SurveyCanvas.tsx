@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { getBlockDisplayText } from '@/features/block-library/definitions';
+import { getBlockDisplayText, isQuestionBlock } from '@/features/block-library/definitions';
 import { blockRegistry } from '@/features/block-library/registry';
 import { resolveDragMove, restrictToVerticalTranslate } from '@/features/editor-core/drag-sort';
 import type { SurveyBlock } from '@/features/survey-schema/schema';
@@ -26,10 +26,16 @@ import { useEditorStore } from './editor-store-context';
 
 function EmptyCanvasState() {
   return (
-    <div className="flex flex-col items-center justify-center py-20 px-8 text-center text-[#64748b]">
-      <div className="w-16 h-16 mb-4 rounded-full bg-[#f1f5f9] flex items-center justify-center text-2xl">✨</div>
-      <h2 className="text-xl font-bold text-[#0f172a] mb-2">问卷内容为空</h2>
-      <p className="text-sm mb-6 max-w-md">你可以从左侧拖拽组件，或者在右侧让 AI 帮你一键起草整份问卷内容。</p>
+    <div className="flex flex-col items-center justify-center py-24 px-8 text-center">
+      <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-black/8 bg-[#faf9f6] text-[#4f46e5] shadow-xs">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3Z" />
+        </svg>
+      </div>
+      <h2 className="m-0 text-[19px] font-[700] tracking-tight text-[#141413]">从一句话或一个题型开始</h2>
+      <p className="mt-2.5 mb-0 max-w-sm text-sm leading-6 text-[#6b6b66]">
+        在右侧向 AI 描述你的调研目的，或从左侧组件库点击、拖拽题型到这张问卷纸张上。
+      </p>
     </div>
   );
 }
@@ -49,12 +55,14 @@ function hasPaletteBlockDrag(dataTransfer: DataTransfer) {
 
 function SortableCanvasBlockCard({
   block,
+  questionNumber,
   selectedBlockId,
   onSelect,
   readOnly,
   registerCanvasElement
 }: {
   block: SurveyBlock;
+  questionNumber?: number;
   selectedBlockId: string | null;
   onSelect: (blockId: string) => void;
   readOnly: boolean;
@@ -120,7 +128,7 @@ function SortableCanvasBlockCard({
         </svg>
       </button>
 
-      <Renderer block={block} mode="editor-preview" />
+      <Renderer block={block} mode="editor-preview" questionNumber={questionNumber} />
     </article>
   );
 }
@@ -275,20 +283,27 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
           <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd} sensors={sensors}>
             <SortableContext items={survey.blocks.map((block) => block.id)} strategy={verticalListSortingStrategy}>
               <div className="editor-canvas-list" data-testid="editor-canvas-list">
-                {survey.blocks.map((block) => (
-                  <Fragment key={block.id}>
-                    {paletteDropTarget?.active && paletteDropTarget.beforeBlockId === block.id ? (
-                      <CanvasDropIndicator />
-                    ) : null}
-                    <SortableCanvasBlockCard
-                      block={block}
-                      onSelect={selectBlock}
-                      readOnly={readOnly}
-                      registerCanvasElement={registerCanvasElement}
-                      selectedBlockId={selectedBlockId}
-                    />
-                  </Fragment>
-                ))}
+                {(() => {
+                  let questionIndex = 0;
+                  return survey.blocks.map((block) => {
+                    const questionNumber = isQuestionBlock(block) ? ++questionIndex : undefined;
+                    return (
+                      <Fragment key={block.id}>
+                        {paletteDropTarget?.active && paletteDropTarget.beforeBlockId === block.id ? (
+                          <CanvasDropIndicator />
+                        ) : null}
+                        <SortableCanvasBlockCard
+                          block={block}
+                          onSelect={selectBlock}
+                          questionNumber={questionNumber}
+                          readOnly={readOnly}
+                          registerCanvasElement={registerCanvasElement}
+                          selectedBlockId={selectedBlockId}
+                        />
+                      </Fragment>
+                    );
+                  });
+                })()}
                 {paletteDropTarget?.active && !paletteDropTarget.beforeBlockId ? (
                   <CanvasDropIndicator />
                 ) : null}
