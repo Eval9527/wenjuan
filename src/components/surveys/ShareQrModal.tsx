@@ -117,19 +117,19 @@ export function ShareQrModal({
       role="dialog"
     >
       <div
-        className="w-full max-w-sm rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-2xl"
+        className="w-full max-w-sm rounded-2xl border border-black/[0.09] bg-white p-6 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="m-0 text-lg font-semibold text-[#101828]" id="share-qr-modal-title">
+            <h2 className="m-0 text-lg font-semibold text-[#161615]" id="share-qr-modal-title">
               分享二维码
             </h2>
-            <p className="mt-1 mb-0 truncate text-sm text-[#475467]">{title || '未命名问卷'}</p>
+            <p className="mt-1 mb-0 truncate text-sm text-[#6e6d68]">{title || '未命名问卷'}</p>
           </div>
           <button
             aria-label="关闭"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#667085] hover:bg-[#f1f5f9] hover:text-[#101828]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6e6d68] hover:bg-[#f5f4f0] hover:text-[#161615]"
             onClick={onClose}
             type="button"
           >
@@ -137,7 +137,7 @@ export function ShareQrModal({
           </button>
         </div>
 
-        <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+        <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-black/[0.07] bg-[#faf9f6] p-4">
           {qrData && !qrData.error ? (
             <svg
               aria-label="问卷分享二维码"
@@ -148,21 +148,21 @@ export function ShareQrModal({
               xmlns="http://www.w3.org/2000/svg"
             >
               <rect fill="#ffffff" height={qrData.viewBoxSize} width={qrData.viewBoxSize} />
-              <path d={qrData.pathData} fill="#101828" />
+              <path d={qrData.pathData} fill="#161615" />
             </svg>
           ) : (
-            <p className="m-0 py-10 text-center text-sm text-[#b42318]">
+            <p className="m-0 py-10 text-center text-sm text-[#dc2626]">
               {qrData?.error ?? '暂无可用的分享链接'}
             </p>
           )}
         </div>
 
-        <div className="mt-4 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[#475467] break-all select-all">
+        <div className="mt-4 rounded-lg border border-black/[0.07] bg-[#faf9f6] px-3 py-2 text-xs leading-5 text-[#5c5a54] break-all select-all">
           {url}
         </div>
 
         {statusMessage ? (
-          <p className="mt-2 mb-0 text-center text-xs font-medium text-[#2563eb]" role="status">
+          <p className="mt-2 mb-0 text-center text-xs font-medium text-[#4338ca]" role="status">
             {statusMessage}
           </p>
         ) : null}

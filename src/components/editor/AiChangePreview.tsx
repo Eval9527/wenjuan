@@ -74,6 +74,20 @@ function buildUpdateDetails({
         } → ${nextBlock && 'placeholder' in nextBlock ? nextBlock.placeholder ?? '无' : '无'}`;
       case 'maxRating':
         return `最高星级：${formatMaxRating(currentBlock)} → ${formatMaxRating(nextBlock)}`;
+      case 'min':
+        return `最小值：${currentBlock && 'min' in currentBlock ? currentBlock.min ?? '不限' : '不限'} → ${nextBlock && 'min' in nextBlock ? nextBlock.min ?? '不限' : '不限'}`;
+      case 'max':
+        return `最大值：${currentBlock && 'max' in currentBlock ? currentBlock.max ?? '不限' : '不限'} → ${nextBlock && 'max' in nextBlock ? nextBlock.max ?? '不限' : '不限'}`;
+      case 'unit':
+        return `单位：${currentBlock && 'unit' in currentBlock ? currentBlock.unit ?? '无' : '无'} → ${nextBlock && 'unit' in nextBlock ? nextBlock.unit ?? '无' : '无'}`;
+      case 'minLabel':
+        return `低分文案：${currentBlock && 'minLabel' in currentBlock ? currentBlock.minLabel ?? '默认' : '默认'} → ${nextBlock && 'minLabel' in nextBlock ? nextBlock.minLabel ?? '默认' : '默认'}`;
+      case 'maxLabel':
+        return `高分文案：${currentBlock && 'maxLabel' in currentBlock ? currentBlock.maxLabel ?? '默认' : '默认'} → ${nextBlock && 'maxLabel' in nextBlock ? nextBlock.maxLabel ?? '默认' : '默认'}`;
+      case 'visibleWhen':
+        return nextBlock && 'visibleWhen' in nextBlock && nextBlock.visibleWhen
+          ? `分叉显示条件：当目标题${nextBlock.visibleWhen.operator === 'notEquals' ? '不等于' : nextBlock.visibleWhen.operator === 'includes' ? '包含' : '等于'}「${nextBlock.visibleWhen.value}」时显示`
+          : '分叉显示条件：已清除（始终显示）';
       case 'required':
         return `是否必填：${
           formatBoolean(currentBlock && 'required' in currentBlock ? currentBlock.required : undefined)

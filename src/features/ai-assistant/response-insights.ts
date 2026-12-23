@@ -153,6 +153,8 @@ export function buildBuiltinSurveyInsights(
   let firstRatingHighlight: { questionLabel: string; average: number; maxRating: number; answeredCount: number } | null = null;
   let highEmptyQuestionLabel: string | null = null;
   let highEmptyRate = 0;
+  let npsHighlight: string | undefined;
+  let numberHighlight: string | undefined;
 
   for (const question of analytics.questions) {
     if (responseCount > 0) {
@@ -161,6 +163,33 @@ export function buildBuiltinSurveyInsights(
         highEmptyRate = emptyRate;
         highEmptyQuestionLabel = question.label;
       }
+    }
+
+    if (question.type === 'date') {
+      keyFindings.push(`「${question.label}」共收到 ${question.answerCount} 个有效日期，${question.emptyCount} 人未填写。`);
+      continue;
+    }
+
+    if (question.type === 'number') {
+      if (question.average === null) {
+        keyFindings.push(`「${question.label}」暂无有效数字。`);
+      } else {
+        const finding = `「${question.label}」均值为 ${Number(question.average.toFixed(2))}，最小值 ${question.min}，最大值 ${question.max}。`;
+        keyFindings.push(finding);
+        numberHighlight ??= finding;
+      }
+      continue;
+    }
+
+    if (question.type === 'nps') {
+      if (question.npsScore === null) {
+        keyFindings.push(`「${question.label}」暂无有效推荐评分。`);
+      } else {
+        const finding = `「${question.label}」NPS 得分为 ${question.npsScore}，推荐者占 ${question.promoters.percentage}%，中立者占 ${question.passives.percentage}%，贬损者占 ${question.detractors.percentage}%。`;
+        keyFindings.push(finding);
+        npsHighlight ??= finding;
+      }
+      continue;
     }
 
     if ('answers' in question) {
@@ -259,6 +288,8 @@ export function buildBuiltinSurveyInsights(
   const summaryParts = [
     `本次统计基于「${document.title}」已回收的 ${responseCount} 份答卷，共涵盖 ${analytics.questions.length} 道可统计题目。`
   ];
+  if (npsHighlight) summaryParts.push(npsHighlight);
+  if (numberHighlight) summaryParts.push(numberHighlight);
   if (topChoiceHighlight) {
     summaryParts.push(
       `选择题中，关注度最高的是「${topChoiceHighlight.questionLabel}」下的「${topChoiceHighlight.optionLabel}」（${topChoiceHighlight.count} 票，占比 ${topChoiceHighlight.percentage}%）。`
@@ -297,6 +328,21 @@ function buildCompactPromptPayload(
   let remainingOpenTextBudget = hideTextAnswers ? 0 : MAX_OPEN_TEXT_SAMPLES;
 
   const questions = analytics.questions.map((question) => {
+    if (question.type === 'date') {
+      const dates = [...question.answers].sort();
+      return {
+        type: question.type, label: question.label, answerCount: question.answerCount, emptyCount: question.emptyCount,
+        earliest: dates[0] ?? null, latest: dates.at(-1) ?? null
+      };
+    }
+    if (question.type === 'number') {
+      const { type, label, answeredCount, emptyCount, min, max, average } = question;
+      return { type, label, answeredCount, emptyCount, min, max, average };
+    }
+    if (question.type === 'nps') {
+      const { type, label, answeredCount, emptyCount, npsScore, average, detractors, passives, promoters, distribution } = question;
+      return { type, label, answeredCount, emptyCount, npsScore, average, detractors, passives, promoters, distribution };
+    }
     if ('answers' in question) {
       if (hideTextAnswers) {
         return {

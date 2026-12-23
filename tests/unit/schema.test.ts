@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
-import { surveyDocumentSchema } from '@/features/survey-schema/schema';
+import { blockTypes, createDefaultBlock, isQuestionBlock } from '@/features/block-library/definitions';
+import { surveyDocumentSchema, visibilityConditionSchema } from '@/features/survey-schema/schema';
 
 describe('survey schema', () => {
+  it('preserves visibility on every question and strips it from display blocks', () => {
+    const visibleWhen = { blockId: 'source', operator: 'includes', value: '测试' };
+    const blocks = blockTypes.map((type) => ({ ...createDefaultBlock(type), visibleWhen }));
+    const survey = surveyDocumentSchema.parse({ ...createEmptySurvey({ id: 'demo' }), blocks });
+    expect(survey.blocks).toHaveLength(11);
+    for (const block of survey.blocks) {
+      if (isQuestionBlock(block)) expect(block.visibleWhen).toEqual(visibleWhen);
+      else expect(block).not.toHaveProperty('visibleWhen');
+    }
+    for (const invalid of [{ blockId: '' }, { operator: 'unknown' }, { value: '' }, { value: 1 }]) {
+      expect(visibilityConditionSchema.safeParse({ ...visibleWhen, ...invalid }).success).toBe(false);
+    }
+  });
+
   it('accepts a minimal survey document', () => {
     const survey = createEmptySurvey({ id: 'demo' });
 

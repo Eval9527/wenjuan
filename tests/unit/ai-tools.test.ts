@@ -23,6 +23,18 @@ function baseDocument(): SurveyDocument {
 }
 
 describe('document-aware editing hints', () => {
+  it('keeps valid references in selection order alongside focus and ignores stale ids', () => {
+    const document = baseDocument();
+    const references = [{ id: 'session', label: '参与场次' }, { id: 'name', label: '姓名' }];
+    const deleted = { id: 'missing', label: '旧题' };
+    const prompt = '把这两题设为必填';
+    expect(JSON.parse(buildToolUserPrompt(prompt, document, 'name', [...references, deleted]))).toMatchObject({
+      instruction: prompt, focusedBlockId: 'name', referencedBlocks: references
+    });
+    expect(buildToolUserPrompt(prompt, document, undefined, [deleted])).toBe(buildToolUserPrompt(prompt, document));
+    expect(buildToolSystemPrompt()).toContain('referencedBlocks');
+  });
+
   it('keeps a valid focus separate from the instruction and avoids conflicting text-based anchors', () => {
     const document = baseDocument();
     const prompt = '润色这一题的标题';

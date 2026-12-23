@@ -5,13 +5,18 @@ import {
   getBlockDefinition,
   getBlockDisplayText,
   getBlockTypesWithField,
+  isQuestionBlock,
   DEFAULT_MAX_RATING,
   MAX_RATING_STARS,
   MIN_RATING_STARS,
   type BlockField
 } from '@/features/block-library/definitions';
 import { applyOperation, type SurveyOperation } from '@/features/editor-core/operations';
-import { maxRatingSchema, surveyDocumentSchema, type ChoiceOption, type SurveyBlock, type SurveyDocument } from '@/features/survey-schema/schema';
+import {
+  maxRatingSchema, surveyDocumentSchema, visibilityConditionSchema,
+  type ChoiceOption, type SurveyBlock, type SurveyDocument
+} from '@/features/survey-schema/schema';
+import type { AiReferencedBlock } from './types';
 
 // The model edits a survey by calling these tools. Each call maps onto one editor
 // operation, so the model works with the same vocabulary as a person in the editor.
@@ -32,6 +37,19 @@ export type ToolCallResult =
 
 const BLOCK_TYPES = blockTypes as [SurveyBlock['type'], ...SurveyBlock['type'][]];
 
+export const referenceInstruction = '当输入包含 referencedBlocks 时，这些是用户通过 @引用 标签明确选定的题目，优先精确围绕这些 blockId 执行操作，且绝不要在任何文案或摘要里输出内部 id。';
+export const visibilityInstruction = '条件显隐使用 visibleWhen，blockId 指向前面的触发题，operator 用 equals、notEquals 或 includes，value 填选项文字或分数字符串。传 null 清除条件。';
+
+export const conditionJsonSchema = {
+  type: 'object',
+  properties: {
+    blockId: { type: 'string' },
+    operator: { type: 'string', enum: visibilityConditionSchema.shape.operator.options },
+    value: { type: 'string' }
+  },
+  required: ['blockId', 'operator', 'value']
+};
+
 // What each field means to the model. Which block types accept it comes from the
 // block definitions, so a new block type shows up in the tools without edits here.
 const fieldSchemas: Record<BlockField, { schema: Record<string, unknown>; description: string }> = {
@@ -42,6 +60,15 @@ const fieldSchemas: Record<BlockField, { schema: Record<string, unknown>; descri
   description: { schema: { type: 'string' }, description: '题目补充说明；传空字符串表示清除。' },
   required: { schema: { type: 'boolean' }, description: '是否必填。' },
   placeholder: { schema: { type: 'string' }, description: '占位提示；传空字符串表示清除。' },
+  min: { schema: { type: 'number' }, description: '允许填写的最小数字。' },
+  max: { schema: { type: 'number' }, description: '允许填写的最大数字。' },
+  unit: { schema: { type: 'string' }, description: '数字单位。' },
+  minLabel: { schema: { type: 'string' }, description: '0 分端点文案。' },
+  maxLabel: { schema: { type: 'string' }, description: '10 分端点文案。' },
+  visibleWhen: {
+    schema: { anyOf: [conditionJsonSchema, { type: 'null' }] },
+    description: visibilityInstruction
+  },
   maxRating: {
     schema: { type: 'integer', minimum: MIN_RATING_STARS, maximum: MAX_RATING_STARS },
     description: `最高星级，默认 ${DEFAULT_MAX_RATING} 星。`
@@ -131,6 +158,8 @@ export function buildToolSystemPrompt() {
     '你只能通过调用工具来修改问卷：在一次回复中发出完成用户指令所需的全部工具调用。不要输出解释文字，也不要把修改内容写成 JSON 文本回复。',
     '只做用户要求的修改：不要改动、重排或删除指令没有提到的题目。',
     '如果输入包含 focusedBlockId，说明用户当前正在针对该 id 对应的题目发起快捷优化，优先精确修改该 blockId，不要误改其他题目。',
+    referenceInstruction,
+    visibilityInstruction,
     '如果指令提到的对象在 currentDocument 中不存在，就跳过那一部分，不要用别的题目代替，也不要为它新增题目；如果整条指令都没有可做的事，就不调用任何工具。',
     'currentDocument.blocks 按页面顺序排列，index 是从 1 开始的序号，“第一题”“最后一题”按它判断。引用已有题目时使用它的 id。',
     `题型：${blockTypes.map((type) => `${type}（${blockDefinitions[type].ai.description}）`).join('、')}。`,
@@ -150,8 +179,21 @@ export function getFocusedBlockId(currentDocument: SurveyDocument, focusBlockId?
   return id && currentDocument.blocks.some((block) => block.id === id) ? id : undefined;
 }
 
-export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocument, focusBlockId?: string) {
+export function getReferencedBlocks(document: SurveyDocument, references?: AiReferencedBlock[]) {
+  if (!references?.length) return undefined;
+  const ids = new Set(document.blocks.map((block) => block.id));
+  const valid = references.filter((reference) => ids.has(reference.id));
+  return valid.length ? valid : undefined;
+}
+
+export function buildToolUserPrompt(
+  prompt: string,
+  currentDocument: SurveyDocument,
+  focusBlockId?: string,
+  references?: AiReferencedBlock[]
+) {
   const focusedBlockId = getFocusedBlockId(currentDocument, focusBlockId);
+  const referencedBlocks = getReferencedBlocks(currentDocument, references);
   const blocks = currentDocument.blocks;
   const title = blocks.find((block) => block.type === 'title');
   const mentioned = blocks.filter((block) => prompt.includes(getBlockDisplayText(block)));
@@ -181,7 +223,8 @@ export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocum
   return JSON.stringify({
     instruction: prompt,
     focusedBlockId,
-    ...(!focusedBlockId && hints.length ? { hints } : {}),
+    referencedBlocks,
+    ...(!focusedBlockId && !referencedBlocks && hints.length ? { hints } : {}),
     currentDocument: {
       title: currentDocument.title,
       ...(currentDocument.description ? { description: currentDocument.description } : {}),
@@ -205,6 +248,12 @@ const fieldsSchema = z.object({
   required: z.boolean().optional(),
   placeholder: z.string().optional(),
   maxRating: maxRatingSchema.optional(),
+  min: z.number().finite().optional(),
+  max: z.number().finite().optional(),
+  unit: z.string().optional(),
+  minLabel: z.string().optional(),
+  maxLabel: z.string().optional(),
+  visibleWhen: visibilityConditionSchema.nullish(),
   options: optionsSchema
 });
 
@@ -261,6 +310,12 @@ function buildNewBlock(id: string, args: z.infer<typeof toolArgSchemas.add_block
     required: args.required,
     placeholder: text(args.placeholder),
     maxRating: args.maxRating,
+    min: args.min,
+    max: args.max,
+    unit: text(args.unit),
+    minLabel: text(args.minLabel),
+    maxLabel: text(args.maxLabel),
+    visibleWhen: args.visibleWhen ?? undefined,
     options: buildOptions(args.options)
   });
 }
@@ -275,6 +330,12 @@ function buildChanges(block: SurveyBlock, args: Fields) {
   if (args.description !== undefined) changes.description = text(args.description) ?? null;
   if (args.placeholder !== undefined) changes.placeholder = text(args.placeholder) ?? null;
   if (args.maxRating !== undefined) changes.maxRating = args.maxRating;
+  if (args.min !== undefined) changes.min = args.min;
+  if (args.max !== undefined) changes.max = args.max;
+  if (args.unit !== undefined) changes.unit = text(args.unit) ?? null;
+  if (args.minLabel !== undefined) changes.minLabel = text(args.minLabel) ?? null;
+  if (args.maxLabel !== undefined) changes.maxLabel = text(args.maxLabel) ?? null;
+  if (args.visibleWhen !== undefined) changes.visibleWhen = args.visibleWhen;
   if (args.required !== undefined) changes.required = args.required ? true : null;
   if (args.options !== undefined) {
     changes.options = buildOptions(args.options, 'options' in block ? block.options : []);
@@ -306,6 +367,16 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
 
     const byText = document.blocks.filter((block) => getBlockDisplayText(block) === reference.trim());
     return byText.length === 1 ? byText[0].id : undefined;
+  }
+
+  // Zod parsed a fresh copy, so resolving aliases here leaves the original call intact.
+  function resolveCondition(fields: Fields, targetIndex: number) {
+    if (!fields.visibleWhen) return true;
+    const id = resolveId(fields.visibleWhen.blockId);
+    const sourceIndex = document.blocks.findIndex((block) => block.id === id);
+    if (sourceIndex < 0 || sourceIndex >= targetIndex || !isQuestionBlock(document.blocks[sourceIndex])) return false;
+    fields.visibleWhen.blockId = document.blocks[sourceIndex].id;
+    return true;
   }
 
   // An explicit neighbour wins over start/end, because models often send both.
@@ -343,9 +414,12 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
       case 'add_block': {
         const args = toolArgSchemas.add_block.safeParse(call.args);
         if (!args.success) return '参数不符合 add_block 的定义';
-
         const position = resolvePosition(args.data);
         if (typeof position === 'string') return position;
+        const targetIndex = position.afterBlockId === undefined
+          ? document.blocks.length
+          : document.blocks.findIndex((block) => block.id === position.afterBlockId) + 1;
+        if (!resolveCondition(args.data, targetIndex)) return '显示条件必须引用前面的题目';
 
         const id = createId('block');
         const block = buildNewBlock(id, args.data);
@@ -357,10 +431,11 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
       case 'update_block': {
         const args = toolArgSchemas.update_block.safeParse(call.args);
         if (!args.success) return '参数不符合 update_block 的定义';
-
         const blockId = resolveId(args.data.blockId);
-        const block = document.blocks.find((item) => item.id === blockId);
+        const index = document.blocks.findIndex((item) => item.id === blockId);
+        const block = document.blocks[index];
         if (!blockId || !block) return `找不到题目 ${args.data.blockId}`;
+        if (!resolveCondition(args.data, index)) return '显示条件必须引用前面的题目';
 
         const changes = buildChanges(block, args.data);
         return Object.keys(changes).length ? { type: 'updateBlock', blockId, changes } : '没有提供要修改的字段';

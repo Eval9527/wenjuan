@@ -21,12 +21,22 @@ export const paragraphBlockSchema = z.object({
   align: z.enum(['left', 'center', 'right']).optional()
 });
 
-export const inputBlockSchema = z.object({
+export const visibilityConditionSchema = z.object({
+  blockId: z.string().min(1),
+  operator: z.enum(['equals', 'notEquals', 'includes']),
+  value: z.string().min(1)
+});
+
+const questionSchema = z.object({
   id: z.string().min(1),
-  type: z.literal('input'),
   label: z.string().min(1),
   description: z.string().optional(),
   required: z.boolean().optional(),
+  visibleWhen: visibilityConditionSchema.optional()
+});
+
+export const inputBlockSchema = questionSchema.extend({
+  type: z.literal('input'),
   placeholder: z.string().optional()
 });
 
@@ -36,32 +46,38 @@ export const textareaBlockSchema = inputBlockSchema.extend({
 
 export const maxRatingSchema = z.number().int().min(MIN_RATING_STARS).max(MAX_RATING_STARS);
 
-export const ratingBlockSchema = inputBlockSchema.omit({ placeholder: true }).extend({
+export const ratingBlockSchema = questionSchema.extend({
   type: z.literal('rating'),
   maxRating: maxRatingSchema.optional().transform((value): number | undefined => value ?? DEFAULT_MAX_RATING)
 });
 
-export const singleChoiceBlockSchema = z.object({
-  id: z.string().min(1),
+export const singleChoiceBlockSchema = questionSchema.extend({
   type: z.literal('singleChoice'),
-  label: z.string().min(1),
-  description: z.string().optional(),
-  required: z.boolean().optional(),
   options: z.array(choiceOptionSchema).min(1)
 });
 
-export const multiChoiceBlockSchema = z.object({
-  id: z.string().min(1),
-  type: z.literal('multiChoice'),
-  label: z.string().min(1),
-  description: z.string().optional(),
-  required: z.boolean().optional(),
-  options: z.array(choiceOptionSchema).min(1)
+export const multiChoiceBlockSchema = singleChoiceBlockSchema.extend({
+  type: z.literal('multiChoice')
 });
 
 export const selectBlockSchema = singleChoiceBlockSchema.extend({
   type: z.literal('select'),
   placeholder: z.string().optional()
+});
+
+export const dateBlockSchema = inputBlockSchema.extend({ type: z.literal('date') });
+
+export const numberBlockSchema = inputBlockSchema.extend({
+  type: z.literal('number'),
+  min: z.number().finite().optional(),
+  max: z.number().finite().optional(),
+  unit: z.string().optional()
+});
+
+export const npsBlockSchema = questionSchema.extend({
+  type: z.literal('nps'),
+  minLabel: z.string().optional(),
+  maxLabel: z.string().optional()
 });
 
 export const surveyBlockSchema = z.discriminatedUnion('type', [
@@ -72,7 +88,10 @@ export const surveyBlockSchema = z.discriminatedUnion('type', [
   singleChoiceBlockSchema,
   multiChoiceBlockSchema,
   selectBlockSchema,
-  ratingBlockSchema
+  ratingBlockSchema,
+  dateBlockSchema,
+  numberBlockSchema,
+  npsBlockSchema
 ]);
 
 const surveyDocumentObjectSchema = z.object({
@@ -135,6 +154,10 @@ function normalizeLegacyBlocks(input: unknown) {
 export const surveyDocumentSchema = z.preprocess(normalizeLegacyBlocks, surveyDocumentObjectSchema);
 
 export type ChoiceOption = z.infer<typeof choiceOptionSchema>;
+export type VisibilityCondition = z.infer<typeof visibilityConditionSchema>;
+export type DateBlock = z.infer<typeof dateBlockSchema>;
+export type NumberBlock = z.infer<typeof numberBlockSchema>;
+export type NpsBlock = z.infer<typeof npsBlockSchema>;
 export type TitleBlock = z.infer<typeof titleBlockSchema>;
 export type ParagraphBlock = z.infer<typeof paragraphBlockSchema>;
 export type InputBlock = z.infer<typeof inputBlockSchema>;

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { SiteHeader } from '@/components/layout/SiteHeader';
 import { HomeSurveyActions } from '@/components/home/HomeSurveyActions';
 import { SurveyStatusChips } from '@/components/surveys/SurveyStatusChips';
 import { HomeQuickGenerateForm } from '@/components/home/HomeQuickGenerateForm';
@@ -92,48 +93,10 @@ export default async function HomePage({
   const statusMeta = getStatusMeta(status);
 
   return (
-    <div className="min-h-screen w-full bg-[#f7f6f3] text-[#141413]">
-      <header className="sticky top-0 z-20 border-b border-black/[0.06] bg-[#f7f6f3]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-[1080px] items-center justify-between gap-4 px-4 md:px-8">
-          <Link className="inline-flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-[#141413]" href="/">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#141413] text-white"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-                <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="2" />
-                <line x1="8" y1="9.5" x2="16" y2="9.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <line x1="8" y1="14.5" x2="12.5" y2="14.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <circle cx="15.5" cy="14.5" r="1.5" fill="#818cf8" />
-              </svg>
-            </span>
-            <span>Wenjuan</span>
-          </Link>
+    <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
+      <SiteHeader active="home" />
 
-          <nav aria-label="主导航" className="flex items-center gap-1 sm:gap-2">
-            <Link
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-[#57534e] transition-colors hover:bg-black/[0.04] hover:text-[#141413]"
-              href="/surveys"
-            >
-              问卷中心
-            </Link>
-            <Link
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-[#57534e] transition-colors hover:bg-black/[0.04] hover:text-[#141413]"
-              href="/showcase"
-            >
-              功能展示
-            </Link>
-            <Link
-              className="ml-1 inline-flex h-8 items-center justify-center rounded-lg bg-[#141413] px-3.5 text-sm font-medium text-white transition-colors hover:bg-[#292927]"
-              href="/new"
-            >
-              新建空白
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-10 px-4 py-8 md:px-8 md:py-12">
+      <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-10 px-4 py-8 md:px-8 md:py-12">
         {/* 顶部 AI 交互区 */}
         <section className="flex flex-col items-center justify-center gap-6 pt-4 pb-2 md:pt-8 md:pb-4">
           <div className="max-w-2xl text-center">

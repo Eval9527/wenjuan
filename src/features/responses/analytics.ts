@@ -1,9 +1,12 @@
 import { DEFAULT_MAX_RATING, getAnswerKind, getBlockDisplayText } from '@/features/block-library/definitions';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
-import { parseRating } from '@/features/responses/validation';
+import { parseDateAnswer, parseNpsScore, parseNumberAnswer, parseRating } from '@/features/responses/validation';
 import type {
+  DateBlock,
   InputBlock,
   MultiChoiceBlock,
+  NpsBlock,
+  NumberBlock,
   RatingBlock,
   SelectBlock,
   SingleChoiceBlock,
@@ -47,7 +50,33 @@ export type RatingQuestionAnalytics = {
   distribution: Array<{ score: number; count: number; percentage: number }>;
 };
 
-export type QuestionAnalytics = InputQuestionAnalytics | ChoiceQuestionAnalytics | RatingQuestionAnalytics;
+export type DateQuestionAnalytics = Omit<InputQuestionAnalytics, 'type'> & { type: 'date' };
+
+export type NumberQuestionAnalytics = {
+  blockId: string;
+  type: 'number';
+  label: string;
+  answeredCount: number;
+  emptyCount: number;
+  average: number | null;
+  min: number | null;
+  max: number | null;
+  values: number[];
+};
+
+type NpsGroup = { count: number; percentage: number };
+
+export type NpsQuestionAnalytics = Omit<RatingQuestionAnalytics, 'type' | 'maxRating'> & {
+  type: 'nps';
+  npsScore: number | null;
+  detractors: NpsGroup;
+  passives: NpsGroup;
+  promoters: NpsGroup;
+};
+
+export type QuestionAnalytics =
+  | InputQuestionAnalytics | ChoiceQuestionAnalytics | RatingQuestionAnalytics
+  | DateQuestionAnalytics | NumberQuestionAnalytics | NpsQuestionAnalytics;
 
 export type SurveyResponseAnalytics = {
   responseCount: number;
@@ -87,33 +116,82 @@ function summarizeInput(block: InputBlock | TextareaBlock, responses: SurveyResp
   };
 }
 
-function summarizeRating(block: RatingBlock, responses: SurveyResponseRecord[]): RatingQuestionAnalytics {
-  const maxRating = block.maxRating ?? DEFAULT_MAX_RATING;
-  const counts = Array<number>(maxRating).fill(0);
+function summarizeDate(block: DateBlock, responses: SurveyResponseRecord[]): DateQuestionAnalytics {
+  const answers = responses.map((response) => parseDateAnswer(response.answers[block.id])).filter((date) => date !== null);
+  return {
+    blockId: block.id, type: block.type, label: block.label,
+    answerCount: answers.length, emptyCount: responses.length - answers.length, answers
+  };
+}
+
+function summarizeNumber(block: NumberBlock, responses: SurveyResponseRecord[]): NumberQuestionAnalytics {
+  const values: number[] = [];
+  let average = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const response of responses) {
+    const value = parseNumberAnswer(response.answers[block.id], block);
+    if (value === null) continue;
+    values.push(value);
+    // Weight each term separately so even two very large finite answers have a finite mean.
+    average = average * ((values.length - 1) / values.length) + value / values.length;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  return {
+    blockId: block.id,
+    type: block.type,
+    label: block.label,
+    answeredCount: values.length,
+    emptyCount: responses.length - values.length,
+    average: values.length ? average : null,
+    min: values.length ? min : null,
+    max: values.length ? max : null,
+    values
+  };
+}
+
+function summarizeScores(block: RatingBlock | NpsBlock, responses: SurveyResponseRecord[]): RatingQuestionAnalytics | NpsQuestionAnalytics {
+  const minimum = block.type === 'nps' ? 0 : 1;
+  const maximum = block.type === 'nps' ? 10 : block.maxRating ?? DEFAULT_MAX_RATING;
+  const counts = Array<number>(maximum - minimum + 1).fill(0);
   let answeredCount = 0;
   let total = 0;
 
   for (const response of responses) {
-    const score = parseRating(response.answers[block.id], maxRating);
+    const value = response.answers[block.id];
+    const score = block.type === 'nps' ? parseNpsScore(value) : parseRating(value, maximum);
     if (score === null) continue;
-    counts[score - 1] += 1;
+    counts[score - minimum] += 1;
     answeredCount += 1;
     total += score;
   }
 
-  return {
+  const stats = {
     blockId: block.id,
-    type: block.type,
     label: getBlockDisplayText(block),
-    maxRating,
     answeredCount,
     emptyCount: responses.length - answeredCount,
     average: answeredCount ? total / answeredCount : null,
     distribution: counts.map((count, index) => ({
-      score: index + 1,
+      score: index + minimum,
       count,
       percentage: percentage(count, answeredCount)
     }))
+  };
+  if (block.type === 'rating') return { ...stats, type: 'rating', maxRating: maximum };
+
+  const promoters = counts[9] + counts[10];
+  const passives = counts[7] + counts[8];
+  const detractors = answeredCount - promoters - passives;
+  const group = (count: number) => ({ count, percentage: percentage(count, answeredCount) });
+  return {
+    ...stats,
+    type: 'nps',
+    npsScore: answeredCount ? Math.round(((promoters - detractors) / answeredCount) * 100) : null,
+    detractors: group(detractors),
+    passives: group(passives),
+    promoters: group(promoters)
   };
 }
 
@@ -181,9 +259,9 @@ export function buildSurveyResponseAnalytics(
         return [summarizeInput(block, responses)];
       }
 
-      if (kind === 'rating' && block.type === 'rating') {
-        return [summarizeRating(block, responses)];
-      }
+      if (block.type === 'rating' || block.type === 'nps') return [summarizeScores(block, responses)];
+      if (block.type === 'date') return [summarizeDate(block, responses)];
+      if (block.type === 'number') return [summarizeNumber(block, responses)];
 
       return kind !== 'none' && 'options' in block ? [summarizeChoice(block, responses)] : [];
     })

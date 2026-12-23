@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
-import { isQuestionBlock } from '@/features/block-library/definitions';
+import type { SurveyResponseValue } from '@/features/persistence/contracts';
 import { SurveyRenderer } from '@/features/renderer/SurveyRenderer';
 import type { RendererMode } from '@/features/renderer/renderers';
 import { buildSurveySubmissionCookie } from '@/features/responses/submission-cookie';
+import { getVisibleQuestionBlocks } from '@/features/survey-schema/logic';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
 function toAnswerPayload(formData: FormData) {
@@ -35,8 +36,10 @@ function toAnswerPayload(formData: FormData) {
   return answers;
 }
 
-function countAnsweredQuestions(form: HTMLFormElement, questionIds: Set<string>) {
-  const answers = toAnswerPayload(new FormData(form));
+function countAnsweredQuestions(
+  answers: Record<string, SurveyResponseValue | undefined>,
+  questionIds: Set<string>
+) {
   let answered = 0;
 
   for (const id of questionIds) {
@@ -62,18 +65,22 @@ export function PublishedSurveyPage({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [rendererMode, setRendererMode] = useState<RendererMode>('published-desktop');
-  const [answeredCount, setAnsweredCount] = useState(0);
+  const [liveAnswers, setLiveAnswers] = useState<Record<string, SurveyResponseValue>>({});
   const [shareOpen, setShareOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [closeHint, setCloseHint] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
   const isCompact = rendererMode === 'published-mobile';
 
-  const questionIds = useMemo(
-    () => new Set(document.blocks.filter(isQuestionBlock).map((block) => block.id)),
-    [document.blocks]
+  const visibleQuestionIds = useMemo(
+    () => new Set(getVisibleQuestionBlocks(document, liveAnswers).map((block) => block.id)),
+    [document, liveAnswers]
   );
-  const totalQuestions = questionIds.size;
+  const totalQuestions = visibleQuestionIds.size;
+  const answeredCount = useMemo(
+    () => countAnsweredQuestions(liveAnswers, visibleQuestionIds),
+    [liveAnswers, visibleQuestionIds]
+  );
   const progressPercent = totalQuestions > 0 ? Math.min(100, Math.round((answeredCount / totalQuestions) * 100)) : 0;
 
   useEffect(() => {
@@ -94,8 +101,8 @@ export function PublishedSurveyPage({
       return;
     }
 
-    setAnsweredCount(countAnsweredQuestions(formRef.current, questionIds));
-  }, [questionIds]);
+    setLiveAnswers(toAnswerPayload(new FormData(formRef.current)));
+  }, []);
 
   function handleOpenShare() {
     if (typeof window !== 'undefined') {
@@ -244,7 +251,7 @@ export function PublishedSurveyPage({
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
           >
-            <SurveyRenderer document={document} mode={rendererMode} />
+            <SurveyRenderer answers={liveAnswers} document={document} mode={rendererMode} />
             <div className="published-submit-footer">
               {error ? (
                 <p className="m-0 rounded-xl border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-sm text-[#b42318]" role="alert">

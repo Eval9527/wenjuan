@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { SiteHeader } from '@/components/layout/SiteHeader';
 
 export const metadata: Metadata = {
   title: '项目功能展示',
@@ -87,8 +88,10 @@ const implementationNotes = [
 
 export default function ShowcasePage() {
   return (
-    <main className="min-h-screen bg-[#f6f5f1] text-[#141413]">
-      <section className="border-b border-black/8 bg-[#faf9f6]">
+    <div className="min-h-screen bg-[#f5f4f0] text-[#161615]">
+      <SiteHeader active="showcase" />
+      <main>
+        <section className="border-b border-black/[0.06] bg-[#faf9f6]">
         <div className="mx-auto grid w-full max-w-[1160px] gap-10 px-4 py-10 md:px-8 md:py-14 lg:grid-cols-[0.88fr_1.12fr] lg:items-center">
           <div className="flex flex-col gap-7">
             <span className="ui-kicker">产品功能展示</span>
@@ -195,15 +198,15 @@ export default function ShowcasePage() {
 
           <div className="grid gap-4">
             {implementationNotes.map((item) => (
-              <article className="grid gap-4 rounded-lg border border-[#d7dee8] bg-white p-5 shadow-[0_2px_4px_rgba(15,23,42,0.04)] md:grid-cols-[164px_minmax(0,1fr)]" key={item.label}>
+              <article className="grid gap-4 rounded-2xl border border-black/[0.08] bg-white p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] md:grid-cols-[164px_minmax(0,1fr)]" key={item.label}>
                 <div className="flex items-start">
-                  <span className="rounded-full bg-[#eff6ff] px-3 py-1 text-[12px] font-[800] text-[#1d4ed8]">
+                  <span className="rounded-full border border-[#4f46e5]/18 bg-[#eef2ff] px-3 py-1 text-[12px] font-[700] text-[#4338ca]">
                     {item.label}
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <h3 className="m-0 break-words text-[18px] font-[800] leading-snug text-[#101828]">{item.title}</h3>
-                  <p className="m-0 mt-2 text-[14px] leading-6 text-[#667085]">{item.text}</p>
+                  <h3 className="m-0 break-words text-[18px] font-[700] leading-snug text-[#161615]">{item.title}</h3>
+                  <p className="m-0 mt-2 text-[14px] leading-6 text-[#6e6d68]">{item.text}</p>
                 </div>
               </article>
             ))}
@@ -213,8 +216,8 @@ export default function ShowcasePage() {
 
       <section className="mx-auto flex w-full max-w-[1160px] flex-col gap-4 px-4 py-10 md:flex-row md:items-center md:justify-between md:px-8 md:py-12">
         <div>
-          <h2 className="m-0 text-[24px] font-[800] leading-tight text-[#101828]">想看完整链路？</h2>
-          <p className="m-0 mt-2 text-[15px] leading-6 text-[#667085]">
+          <h2 className="m-0 text-[24px] font-[700] leading-tight text-[#161615]">想看完整链路？</h2>
+          <p className="m-0 mt-2 text-[15px] leading-6 text-[#6e6d68]">
             回到首页输入一个调研需求，即可体验从生成到发布的实际工作流。
           </p>
         </div>
@@ -222,6 +225,7 @@ export default function ShowcasePage() {
           立即体验
         </Link>
       </section>
-    </main>
+      </main>
+    </div>
   );
 }

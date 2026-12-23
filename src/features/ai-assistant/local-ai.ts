@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { buildChangeSetFromTarget } from './change-set';
-import { getFocusedBlockId } from './tools';
-import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet } from './types';
+import { conditionJsonSchema, getFocusedBlockId, getReferencedBlocks, referenceInstruction, visibilityInstruction } from './tools';
+import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet, type AiReferencedBlock } from './types';
 import { getAiModelCandidates, type AiModelCandidate } from './model-config';
 import {
   blockDefinitions,
   blockTypes,
   DEFAULT_MAX_RATING,
+  DEFAULT_NPS_MIN_LABEL,
+  DEFAULT_NPS_MAX_LABEL,
   isQuestionBlock,
   MAX_RATING_STARS,
   MIN_RATING_STARS
@@ -14,6 +16,7 @@ import {
 import {
   maxRatingSchema,
   surveyDocumentSchema,
+  visibilityConditionSchema,
   type ChoiceOption,
   type SurveyBlock,
   type SurveyBlockType,
@@ -32,6 +35,12 @@ const blockDraftSchema = z.object({
   required: z.boolean().optional(),
   placeholder: z.string().optional(),
   maxRating: maxRatingSchema.optional(),
+  min: z.number().finite().optional(),
+  max: z.number().finite().optional(),
+  unit: z.string().optional(),
+  minLabel: z.string().optional(),
+  maxLabel: z.string().optional(),
+  visibleWhen: visibilityConditionSchema.nullish(),
   options: z.array(z.union([
     z.string(),
     z.object({ id: z.string().optional(), text: z.string().optional(), label: z.string().optional() })
@@ -121,6 +130,12 @@ const aiSurveyDraftJsonSchema = {
           required: { type: 'boolean' },
           placeholder: { type: 'string' },
           maxRating: { type: 'integer', minimum: MIN_RATING_STARS, maximum: MAX_RATING_STARS },
+          min: { type: 'number' },
+          max: { type: 'number' },
+          unit: { type: 'string' },
+          minLabel: { type: 'string' },
+          maxLabel: { type: 'string' },
+          visibleWhen: { anyOf: [conditionJsonSchema, { type: 'null' }] },
           options: {
             type: 'array',
             items: {
@@ -223,7 +238,10 @@ function buildSystemPrompt() {
     '{"summary":"一句中文总结","title":"问卷标题","description":"可选问卷说明","submitLabel":"提交按钮文案","blocks":[...]}',
     `blocks 只允许以下 type：${blockTypes.map((type) => `${type}（${blockDefinitions[type].ai.description}）`).join('、')}。`,
     'title 使用 label 和 level(1/2/3)，默认 align 为 center；paragraph 使用 content。所有问题使用 label，可设 description 和 required。',
-    'input 是单行填写，textarea 是多行文本。singleChoice、multiChoice、select 必须提供 options。input、textarea、select 可以设置 placeholder。',
+    'input 是单行填写，textarea 是多行文本。singleChoice、multiChoice、select 必须提供 options。input、textarea、select、date、number 可以设置 placeholder。',
+    'date 填写日期，number 可设 min、max 和 unit。nps 固定 0 到 10 分，可设 minLabel 和 maxLabel。',
+    referenceInstruction,
+    visibilityInstruction,
     `rating 使用 maxRating 表示满分，取 ${MIN_RATING_STARS} 到 ${MAX_RATING_STARS} 的整数，默认 ${DEFAULT_MAX_RATING}。`,
     'options 可以是字符串数组，也可以是 {"text":"选项文案"} 数组。',
     '如果修改已有题目，尽量保留已有题目的 id 或放在 existingId 中；新增题目可以不写 id。',
@@ -232,10 +250,16 @@ function buildSystemPrompt() {
   ].join('\n');
 }
 
-function buildUserPrompt(prompt: string, currentDocument: SurveyDocument, focusedBlockId?: string) {
+function buildUserPrompt(
+  prompt: string,
+  currentDocument: SurveyDocument,
+  focusedBlockId?: string,
+  referencedBlocks?: AiReferencedBlock[]
+) {
   return JSON.stringify({
     prompt,
     focusedBlockId,
+    referencedBlocks,
     currentDocument,
     constraints: {
       ...(focusedBlockId ? { focus: '只优化 focusedBlockId 对应的题目，保留其 id 和其他题目，返回完整问卷。摘要和题目文案中不要出现内部 id。' } : {}),
@@ -279,14 +303,7 @@ export function googleConversation(history?: AiConversationTurn[]) {
   }));
 }
 
-function buildAiRequest(
-  config: LocalAiConfig,
-  prompt: string,
-  currentDocument: SurveyDocument,
-  history?: AiConversationTurn[],
-  focusBlockId?: string
-) {
-  const user = buildUserPrompt(prompt, currentDocument, focusBlockId);
+function buildAiRequest(config: LocalAiConfig, user: string, history?: AiConversationTurn[]) {
   if (config.api === 'google-generate-content') {
     return {
       url: `${config.baseUrl}/models/${encodeURIComponent(config.model)}:generateContent`,
@@ -389,18 +406,14 @@ function parseJsonFromCompletion(content: string) {
 }
 
 async function fetchLocalAiDraft({
-  prompt,
-  focusBlockId,
+  user,
   history,
-  currentDocument,
   config,
   fetchImpl = fetch,
   signal
 }: {
-  prompt: string;
-  focusBlockId?: string;
+  user: string;
   history?: AiConversationTurn[];
-  currentDocument: SurveyDocument;
   config: LocalAiConfig;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
@@ -415,7 +428,7 @@ async function fetchLocalAiDraft({
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
-    const request = buildAiRequest(config, prompt, currentDocument, history, focusBlockId);
+    const request = buildAiRequest(config, user, history);
     const response = await fetchImpl(request.url, {
       ...request.init,
       signal: controller.signal
@@ -544,12 +557,14 @@ function normalizeBlock(draft: BlockDraft, currentBlocksById: Map<string, Survey
   const definition = blockDefinitions[draft.type];
   const description = optionalNonEmptyString(draft.description ?? previous?.description);
   const required = draft.required ?? previous?.required;
+  const visibleWhen = draft.visibleWhen === undefined ? previous?.visibleWhen : draft.visibleWhen;
   const placeholder = optionalNonEmptyString(
     draft.placeholder ?? (previous && 'placeholder' in previous ? previous.placeholder : undefined)
   );
   const question = {
     id,
     label: nonEmptyString(draft.label, previous?.label ?? definition.questionName),
+    ...(visibleWhen ? { visibleWhen } : {}),
     ...(description ? { description } : {}),
     ...(required !== undefined ? { required } : {}),
     ...(definition.ai.fields.includes('placeholder') && placeholder ? { placeholder } : {})
@@ -558,7 +573,28 @@ function normalizeBlock(draft: BlockDraft, currentBlocksById: Map<string, Survey
   switch (draft.type) {
     case 'input':
     case 'textarea':
+    case 'date':
       return { ...question, type: draft.type };
+    case 'number': {
+      const prior = previous?.type === 'number' ? previous : undefined;
+      const min = draft.min ?? prior?.min;
+      const max = draft.max ?? prior?.max;
+      const unit = optionalNonEmptyString(draft.unit ?? prior?.unit);
+      return {
+        ...question, type: draft.type,
+        ...(min !== undefined ? { min } : {}),
+        ...(max !== undefined ? { max } : {}),
+        ...(unit ? { unit } : {})
+      };
+    }
+    case 'nps': {
+      const prior = previous?.type === 'nps' ? previous : undefined;
+      return {
+        ...question, type: draft.type,
+        minLabel: optionalNonEmptyString(draft.minLabel) ?? prior?.minLabel ?? DEFAULT_NPS_MIN_LABEL,
+        maxLabel: optionalNonEmptyString(draft.maxLabel) ?? prior?.maxLabel ?? DEFAULT_NPS_MAX_LABEL
+      };
+    }
     case 'rating':
       return {
         ...question,
@@ -582,10 +618,32 @@ function normalizeDraftDocument(draft: AiSurveyDraft, currentDocument: SurveyDoc
   const currentBlocksById = new Map(currentDocument.blocks.map((block) => [block.id, block]));
   const usedIds = new Set<string>();
   const draftTitle = optionalNonEmptyString(draft.title);
-  const draftBlocks = currentDocument.blocks.length === 0 && draftTitle && !draft.blocks.some((block) => block.type === 'title')
+  const draftBlocks: BlockDraft[] = currentDocument.blocks.length === 0 && draftTitle && !draft.blocks.some((block) => block.type === 'title')
     ? [{ type: 'title' as const, label: draftTitle, level: 1 as const }, ...draft.blocks]
     : draft.blocks;
-  const blocks = draftBlocks.map((blockDraft) => normalizeBlock(blockDraft, currentBlocksById, usedIds));
+  const aliases = new Map<string, string>();
+  const blocks: SurveyBlock[] = [];
+  for (const blockDraft of draftBlocks) {
+    const block = normalizeBlock(blockDraft, currentBlocksById, usedIds);
+    if (isQuestionBlock(block) && block.visibleWhen && blockDraft.visibleWhen) {
+      const reference = block.visibleWhen.blockId;
+      const matches = blocks.filter((source) => isQuestionBlock(source) && source.label === reference.trim());
+      const sourceId = aliases.get(reference) ?? (matches.length === 1 ? matches[0].id : undefined);
+      if (sourceId) {
+        block.visibleWhen = { ...block.visibleWhen, blockId: sourceId };
+      } else {
+        const previous = currentBlocksById.get(block.id);
+        if (!previous || !isQuestionBlock(previous) || previous.visibleWhen?.blockId !== reference) {
+          throw new LocalAiError('显示条件必须引用前面的题目');
+        }
+      }
+    }
+    if (isQuestionBlock(block)) {
+      aliases.set(block.id, block.id);
+      if (blockDraft.id) aliases.set(blockDraft.id, block.id);
+    }
+    blocks.push(block);
+  }
   const now = new Date().toISOString();
 
   const parsedDocument = surveyDocumentSchema.safeParse({
@@ -642,6 +700,7 @@ function buildChangeSetFromDraft(prompt: string, currentDocument: SurveyDocument
 export async function buildLocalAiChangeSet({
   prompt,
   focusBlockId,
+  referencedBlocks,
   history,
   currentDocument,
   env = process.env,
@@ -652,6 +711,7 @@ export async function buildLocalAiChangeSet({
 }: {
   prompt: string;
   focusBlockId?: string;
+  referencedBlocks?: AiReferencedBlock[];
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   env?: NodeJS.ProcessEnv;
@@ -687,11 +747,11 @@ export async function buildLocalAiChangeSet({
 
   try {
     const focusedBlockId = getFocusedBlockId(currentDocument, focusBlockId);
-    const draft = await fetchLocalAiDraft({
-      prompt, focusBlockId: focusedBlockId, history, currentDocument, config, fetchImpl, signal
-    });
+    const references = getReferencedBlocks(currentDocument, referencedBlocks);
+    const user = buildUserPrompt(prompt, currentDocument, focusedBlockId, references);
+    const draft = await fetchLocalAiDraft({ user, history, config, fetchImpl, signal });
     // Fall back to the operation summary if the model echoed the internal id.
-    if (focusedBlockId && draft.summary?.includes(focusedBlockId)) {
+    if ((focusedBlockId && draft.summary?.includes(focusedBlockId)) || references?.some(({ id }) => draft.summary?.includes(id))) {
       delete draft.summary;
     }
     const changeSet = buildChangeSetFromDraft(prompt, currentDocument, draft);

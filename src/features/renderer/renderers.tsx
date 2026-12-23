@@ -1,7 +1,10 @@
 import { DEFAULT_MAX_RATING } from '@/features/block-library/definitions';
 import type {
+  DateBlock,
   InputBlock,
   MultiChoiceBlock,
+  NpsBlock,
+  NumberBlock,
   ParagraphBlock,
   RatingBlock,
   SelectBlock,
@@ -250,6 +253,113 @@ export function RatingBlockRenderer({ block, mode, questionNumber }: BlockRender
         <div className="survey-rating-scale" aria-hidden="true">
           <span>较低</span>
           <span>最高 {maxRating} 分</span>
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+export function DateBlockRenderer({ block, mode, questionNumber }: BlockRendererProps<DateBlock>) {
+  const isEditor = mode === 'editor-preview';
+  return (
+    <section className={blockClass('question')} data-mode={mode}>
+      <QuestionHeader
+        description={block.description}
+        label={block.label}
+        questionNumber={questionNumber}
+        required={block.required}
+      />
+      <input
+        aria-label={block.label}
+        className="survey-input-control survey-date-control"
+        disabled={isEditor}
+        name={block.id}
+        placeholder={block.placeholder}
+        readOnly={isEditor}
+        required={Boolean(block.required)}
+        tabIndex={isEditor ? -1 : 0}
+        type="date"
+      />
+    </section>
+  );
+}
+
+export function NumberBlockRenderer({ block, mode, questionNumber }: BlockRendererProps<NumberBlock>) {
+  const isEditor = mode === 'editor-preview';
+  const rangeHint =
+    block.min !== undefined && block.max !== undefined
+      ? `范围 ${block.min} – ${block.max}`
+      : block.min !== undefined
+        ? `不小于 ${block.min}`
+        : block.max !== undefined
+          ? `不大于 ${block.max}`
+          : null;
+
+  return (
+    <section className={blockClass('question')} data-mode={mode}>
+      <QuestionHeader
+        description={block.description}
+        label={block.label}
+        questionNumber={questionNumber}
+        required={block.required}
+      />
+      <div className="survey-number-wrap">
+        <input
+          aria-label={block.label}
+          className={block.unit ? 'survey-input-control survey-number-input--with-unit' : 'survey-input-control'}
+          disabled={isEditor}
+          max={block.max}
+          min={block.min}
+          name={block.id}
+          placeholder={block.placeholder ?? '请输入数字'}
+          readOnly={isEditor}
+          required={Boolean(block.required)}
+          step="any"
+          tabIndex={isEditor ? -1 : 0}
+          type="number"
+        />
+        {block.unit ? <span className="survey-number-unit">{block.unit}</span> : null}
+      </div>
+      {rangeHint ? <p className="m-0 text-xs text-[#8c8b85]">{rangeHint}</p> : null}
+    </section>
+  );
+}
+
+export function NpsBlockRenderer({ block, mode, questionNumber }: BlockRendererProps<NpsBlock>) {
+  const isEditor = mode === 'editor-preview';
+  return (
+    <fieldset className={blockClass('question') + ' survey-choice-group'} data-mode={mode}>
+      <legend>
+        <QuestionHeader
+          description={block.description}
+          label={block.label}
+          questionNumber={questionNumber}
+          required={block.required}
+        />
+      </legend>
+      <div className="survey-nps-wrap">
+        <div className="survey-nps-grid" role="radiogroup" aria-label={block.label}>
+          {Array.from({ length: 11 }, (_, score) => {
+            const band = score <= 6 ? 'detractor' : score <= 8 ? 'passive' : 'promoter';
+            return (
+              <label className="survey-nps-cell" data-nps-band={band} key={score}>
+                <input
+                  aria-label={`${score} 分`}
+                  disabled={isEditor}
+                  name={block.id}
+                  required={Boolean(block.required)}
+                  tabIndex={isEditor ? -1 : undefined}
+                  type="radio"
+                  value={score}
+                />
+                <span>{score}</span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="survey-nps-labels" aria-hidden="true">
+          <span>{block.minLabel || '完全不愿意'}</span>
+          <span>{block.maxLabel || '非常愿意'}</span>
         </div>
       </div>
     </fieldset>

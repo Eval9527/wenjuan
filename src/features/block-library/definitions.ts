@@ -1,12 +1,14 @@
 import type {
   ChoiceOption,
+  DateBlock,
   InputBlock,
   MultiChoiceBlock,
   SelectBlock,
   SingleChoiceBlock,
   SurveyBlock,
   SurveyBlockType,
-  TextareaBlock
+  TextareaBlock,
+  VisibilityCondition
 } from '@/features/survey-schema/schema';
 
 // One entry per block type: everything that is not a zod schema or a React
@@ -15,14 +17,18 @@ import type {
 // the discriminated union needs them statically; renderers are in registry.ts.)
 
 // How a respondent answers a block. `none` marks display-only blocks.
-export type AnswerKind = 'none' | 'text' | 'single' | 'multiple' | 'rating';
+export type AnswerKind = 'none' | 'text' | 'single' | 'multiple' | 'rating' | 'date' | 'number' | 'nps';
 
 export const DEFAULT_MAX_RATING = 5;
 export const MIN_RATING_STARS = 3;
 export const MAX_RATING_STARS = 10;
+export const DEFAULT_NPS_MIN_LABEL = '完全不愿意';
+export const DEFAULT_NPS_MAX_LABEL = '非常愿意';
 
 // The editable fields a block type can have, as the AI tools name them.
-export type BlockField = 'label' | 'content' | 'level' | 'align' | 'description' | 'required' | 'placeholder' | 'options' | 'maxRating';
+export type BlockField =
+  | 'label' | 'content' | 'level' | 'align' | 'description' | 'required' | 'placeholder' | 'options' | 'maxRating'
+  | 'min' | 'max' | 'unit' | 'minLabel' | 'maxLabel' | 'visibleWhen';
 
 // Field values after the AI layer has trimmed them and resolved option ids.
 export type BlockFieldValues = {
@@ -34,6 +40,12 @@ export type BlockFieldValues = {
   required?: boolean;
   placeholder?: string;
   maxRating?: number;
+  min?: number;
+  max?: number;
+  unit?: string;
+  minLabel?: string;
+  maxLabel?: string;
+  visibleWhen?: VisibilityCondition;
   options?: ChoiceOption[];
 };
 
@@ -68,31 +80,36 @@ function defaultOptions(): ChoiceOption[] {
   ];
 }
 
+const commonQuestionFields = ['label', 'description', 'required', 'visibleWhen'] as const;
+
 function questionFields(fields: BlockFieldValues) {
   return {
+    ...(fields.visibleWhen ? { visibleWhen: fields.visibleWhen } : {}),
     ...(fields.description ? { description: fields.description } : {}),
     ...(fields.required ? { required: true } : {})
   };
 }
 
-function textDefinition(config: {
-  type: 'input' | 'textarea';
+function inputDefinition(config: {
+  type: 'input' | 'textarea' | 'date';
   name: string;
   questionName: string;
   icon: string;
   hint: string;
-}): BlockDefinition<InputBlock | TextareaBlock> {
+}): BlockDefinition<InputBlock | TextareaBlock | DateBlock> {
   return {
     type: config.type,
     name: config.name,
     questionName: config.questionName,
     palette: { group: '用户输入', icon: config.icon, hint: config.hint },
-    answer: 'text',
-    create: (id) => ({ id, type: config.type, label: config.questionName, placeholder: '请输入' }),
+    answer: config.type === 'date' ? 'date' : 'text',
+    create: (id) => ({
+      id, type: config.type, label: config.questionName, placeholder: config.type === 'date' ? '请选择日期' : '请输入'
+    }),
     displayText: (block) => block.label,
     ai: {
       description: config.questionName,
-      fields: ['label', 'description', 'required', 'placeholder'],
+      fields: [...commonQuestionFields, 'placeholder'],
       build: (id, fields) => {
         if (!fields.label) return `${config.questionName}缺少标题`;
         return {
@@ -134,8 +151,8 @@ function choiceDefinition(config: {
     ai: {
       description: config.name,
       fields: isSelect
-        ? ['label', 'description', 'required', 'options', 'placeholder']
-        : ['label', 'description', 'required', 'options'],
+        ? [...commonQuestionFields, 'options', 'placeholder']
+        : [...commonQuestionFields, 'options'],
       build: (id, fields) => {
         if (!fields.label) return '选择题缺少标题';
         if (!fields.options?.length) return '选择题缺少选项';
@@ -191,14 +208,14 @@ export const blockDefinitions: { [T in SurveyBlockType]: BlockDefinition<Extract
       }
     }
   },
-  input: textDefinition({
+  input: inputDefinition({
     type: 'input',
     name: '填写框',
     questionName: '填写题',
     icon: 'T',
     hint: '允许用户输入一行文字'
   }) as BlockDefinition<InputBlock>,
-  textarea: textDefinition({
+  textarea: inputDefinition({
     type: 'textarea',
     name: '多行文本',
     questionName: '多行文本题',
@@ -236,7 +253,7 @@ export const blockDefinitions: { [T in SurveyBlockType]: BlockDefinition<Extract
     displayText: (block) => block.label,
     ai: {
       description: '星级评分题',
-      fields: ['label', 'description', 'required', 'maxRating'],
+      fields: [...commonQuestionFields, 'maxRating'],
       build: (id, fields) => {
         if (!fields.label) return '星级评分题缺少标题';
         return {
@@ -245,6 +262,62 @@ export const blockDefinitions: { [T in SurveyBlockType]: BlockDefinition<Extract
           label: fields.label,
           ...questionFields(fields),
           maxRating: fields.maxRating ?? DEFAULT_MAX_RATING
+        };
+      }
+    }
+  },
+  date: inputDefinition({
+    type: 'date',
+    name: '日期',
+    questionName: '日期题',
+    icon: 'CAL',
+    hint: '选择一个日历日期'
+  }) as BlockDefinition<DateBlock>,
+  number: {
+    type: 'number',
+    name: '数字',
+    questionName: '数字题',
+    palette: { group: '用户输入', icon: '123', hint: '填写数字，可设置范围和单位' },
+    answer: 'number',
+    create: (id) => ({ id, type: 'number', label: '数字题', placeholder: '请输入数字' }),
+    displayText: (block) => block.label,
+    ai: {
+      description: '数字题，可设置上下限和单位',
+      fields: [...commonQuestionFields, 'placeholder', 'min', 'max', 'unit'],
+      build: (id, fields) => {
+        if (!fields.label) return '数字题缺少标题';
+        return {
+          id, type: 'number', label: fields.label,
+          ...questionFields(fields),
+          ...(fields.placeholder ? { placeholder: fields.placeholder } : {}),
+          ...(fields.min !== undefined ? { min: fields.min } : {}),
+          ...(fields.max !== undefined ? { max: fields.max } : {}),
+          ...(fields.unit ? { unit: fields.unit } : {})
+        };
+      }
+    }
+  },
+  nps: {
+    type: 'nps',
+    name: 'NPS 推荐',
+    questionName: 'NPS 题',
+    palette: { group: '评分量表', icon: 'NPS', hint: '用 0 到 10 分衡量推荐意愿' },
+    answer: 'nps',
+    create: (id) => ({
+      id, type: 'nps', label: '您有多大可能向朋友推荐我们？',
+      minLabel: DEFAULT_NPS_MIN_LABEL, maxLabel: DEFAULT_NPS_MAX_LABEL
+    }),
+    displayText: (block) => block.label,
+    ai: {
+      description: 'NPS 推荐意愿题，固定 0 到 10 分',
+      fields: [...commonQuestionFields, 'minLabel', 'maxLabel'],
+      build: (id, fields) => {
+        if (!fields.label) return 'NPS 题缺少标题';
+        return {
+          id, type: 'nps', label: fields.label,
+          ...questionFields(fields),
+          minLabel: fields.minLabel ?? DEFAULT_NPS_MIN_LABEL,
+          maxLabel: fields.maxLabel ?? DEFAULT_NPS_MAX_LABEL
         };
       }
     }

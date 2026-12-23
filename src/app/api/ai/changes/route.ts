@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   aiConversationTurnSchema,
   aiDraftChangeSetSchema,
+  aiReferencedBlockSchema,
+  type AiReferencedBlock,
   type AiConversationTurn,
   type AiDraftChangeSet
 } from '@/features/ai-assistant/types';
@@ -23,6 +25,7 @@ const SINGLE_MODEL_TIMEOUT_MS = 60_000;
 const AUTO_MAX_MODEL_SWITCHES = 3;
 const MAX_HISTORY_TURNS = 8;
 const conversationHistorySchema = z.array(aiConversationTurnSchema);
+const referencesSchema = z.array(aiReferencedBlockSchema).max(10).optional();
 
 // Sent while a streamed request is running. `restart` tells the client to drop the
 // operations received so far because another model is taking over.
@@ -84,6 +87,7 @@ type ChangeRequest = {
   prompt: string;
   currentDocument: SurveyDocument;
   focusBlockId?: string;
+  referencedBlocks?: AiReferencedBlock[];
   history?: AiConversationTurn[];
   signal: AbortSignal;
   onEvent?: ProgressListener;
@@ -233,6 +237,11 @@ export async function POST(request: Request) {
   const modelSelection = parseModelSelection(body);
   const history = parseHistory(body);
   const focusBlockId = typeof body.focusBlockId === 'string' ? body.focusBlockId.trim() : undefined;
+  const references = referencesSchema.safeParse(body.referencedBlocks);
+  if (!references.success) {
+    return jsonWithDemoContext({ error: '引用题目格式不正确，每次最多引用 10 道题。' }, { status: 400 }, demoContext);
+  }
+  const referencedBlocks = references.data;
 
   async function run(onEvent?: ProgressListener): Promise<AiDraftChangeSet> {
     if (getAiModelCandidates().length === 0) {
@@ -255,6 +264,7 @@ export async function POST(request: Request) {
       prompt,
       currentDocument,
       ...(focusBlockId ? { focusBlockId } : {}),
+      ...(referencedBlocks?.length ? { referencedBlocks } : {}),
       ...(history ? { history } : {}),
       signal: request.signal,
       onEvent

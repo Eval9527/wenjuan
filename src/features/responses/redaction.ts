@@ -3,13 +3,14 @@ import type { SurveyResponseRecord } from '@/features/persistence/contracts';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
 // Free-text answers are written by anonymous respondents, so they are only shown to
-// the survey owner. Publicly readable samples expose choices and ratings only.
+// the survey owner. Samples expose structured answers from known questions only.
 export function redactTextAnswers(document: SurveyDocument, responses: SurveyResponseRecord[]) {
   const publicBlockIds = new Set(
     document.blocks
       .filter((block) => {
         const kind = getAnswerKind(block);
-        return kind === 'single' || kind === 'multiple' || kind === 'rating';
+        return kind === 'single' || kind === 'multiple' || kind === 'rating'
+          || kind === 'date' || kind === 'number' || kind === 'nps';
       })
       .map((block) => block.id)
   );

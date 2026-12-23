@@ -1728,6 +1728,137 @@
   border-radius: 8px;
 }
 
+/* Number, Date & NPS Pro Blocks */
+.survey-date-control {
+  max-width: 280px;
+}
+
+.survey-number-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 320px;
+}
+
+.survey-number-input--with-unit {
+  padding-right: 54px;
+}
+
+.survey-number-unit {
+  position: absolute;
+  right: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #6e6d68;
+  pointer-events: none;
+}
+
+.survey-nps-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.survey-nps-grid {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .survey-nps-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.survey-nps-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  border-radius: 9px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: #fbfbfa;
+  color: #3f3f3a;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.survey-nps-cell input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: inherit;
+}
+
+.survey-nps-cell:hover {
+  border-color: rgba(20, 20, 19, 0.28);
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.survey-nps-cell:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.survey-nps-cell[data-nps-band='detractor']:has(input:checked) {
+  border-color: #ef4444;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.survey-nps-cell[data-nps-band='passive']:has(input:checked) {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.survey-nps-cell[data-nps-band='promoter']:has(input:checked) {
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.survey-nps-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #8c8b85;
+}
+
+.survey-block[data-mode='editor-preview'] .survey-nps-grid {
+  pointer-events: none;
+}
+
+/* Editor Canvas Conditional Logic Badge */
+.editor-logic-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 18px -6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(79, 70, 229, 0.22);
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 11.5px;
+  font-weight: 600;
+  max-width: calc(100% - 36px);
+}
+
+.editor-logic-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 860px) {
   .editor-ai-modal {
     height: min(90vh, 760px);

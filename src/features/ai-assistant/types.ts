@@ -25,6 +25,13 @@ export const aiConversationTurnSchema = z.object({
   content: z.string().min(1)
 });
 
+export const aiReferencedBlockSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1)
+});
+
+export type AiReferencedBlock = z.infer<typeof aiReferencedBlockSchema>;
+
 export type AiConversationTurn = z.infer<typeof aiConversationTurnSchema>;
 export type ChangeOperation = z.infer<typeof changeOperationSchema>;
 export type AiDraftChangeSet = z.infer<typeof aiDraftChangeSetSchema>;

@@ -1,6 +1,6 @@
 import { googleConversation, LocalAiError, recentConversation } from './local-ai';
 import type { AiModelCandidate } from './model-config';
-import type { AiConversationTurn } from './types';
+import type { AiConversationTurn, AiReferencedBlock } from './types';
 import { buildToolSystemPrompt, buildToolUserPrompt, surveyToolDefinitions, type ToolCall } from './tools';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -8,6 +8,7 @@ type StreamInput = {
   candidate: AiModelCandidate;
   prompt: string;
   focusBlockId?: string;
+  referencedBlocks?: AiReferencedBlock[];
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   timeoutMs: number;
@@ -15,9 +16,9 @@ type StreamInput = {
   signal?: AbortSignal;
 };
 
-function buildRequest({ candidate, prompt, currentDocument, history, focusBlockId }: StreamInput) {
+function buildRequest({ candidate, prompt, currentDocument, history, focusBlockId, referencedBlocks }: StreamInput) {
   const system = buildToolSystemPrompt();
-  const user = buildToolUserPrompt(prompt, currentDocument, focusBlockId);
+  const user = buildToolUserPrompt(prompt, currentDocument, focusBlockId, referencedBlocks);
 
   if (candidate.api === 'google-generate-content') {
     return {

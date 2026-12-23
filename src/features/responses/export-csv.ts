@@ -1,12 +1,12 @@
 import { getAnswerKind, getBlockDisplayText, isQuestionBlock } from '@/features/block-library/definitions';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
+import { DECIMAL_NUMBER_PATTERN } from '@/features/responses/validation';
 import type { SurveyBlock, SurveyDocument } from '@/features/survey-schema/schema';
 
 export type ExportCsvOptions = {
   hideTextAnswers?: boolean;
 };
 
-const PURE_NUMBER_PATTERN = /^[+-]?\d+(\.\d+)?$/;
 const FORMULA_PREFIX_PATTERN = /^[=+\-@]/;
 
 function sanitizeFormulaCell(value: string): string {
@@ -14,7 +14,7 @@ function sanitizeFormulaCell(value: string): string {
     return value;
   }
 
-  if (FORMULA_PREFIX_PATTERN.test(value) && !PURE_NUMBER_PATTERN.test(value)) {
+  if (FORMULA_PREFIX_PATTERN.test(value) && !DECIMAL_NUMBER_PATTERN.test(value)) {
     return `'${value}`;
   }
 

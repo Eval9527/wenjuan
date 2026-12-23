@@ -3,7 +3,7 @@ import { LocalAiError } from './local-ai';
 import type { AiModelCandidate } from './model-config';
 import { streamToolCalls } from './tool-stream';
 import { createToolCallInterpreter } from './tools';
-import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet } from './types';
+import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet, type AiReferencedBlock } from './types';
 import type { SurveyOperation } from '@/features/editor-core/operations';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -16,6 +16,7 @@ export type AiProgressEvent =
 export async function buildToolChangeSet({
   prompt,
   focusBlockId,
+  referencedBlocks,
   history,
   currentDocument,
   candidate,
@@ -26,6 +27,7 @@ export async function buildToolChangeSet({
 }: {
   prompt: string;
   focusBlockId?: string;
+  referencedBlocks?: AiReferencedBlock[];
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   candidate: AiModelCandidate;
@@ -37,7 +39,9 @@ export async function buildToolChangeSet({
   const interpreter = createToolCallInterpreter(currentDocument);
   let rejectedCount = 0;
 
-  const calls = streamToolCalls({ candidate, prompt, focusBlockId, history, currentDocument, timeoutMs, fetchImpl, signal });
+  const calls = streamToolCalls({
+    candidate, prompt, focusBlockId, referencedBlocks, history, currentDocument, timeoutMs, fetchImpl, signal
+  });
   for await (const call of calls) {
     const result = interpreter.interpret(call);
 

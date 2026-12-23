@@ -28,7 +28,7 @@ function createDocument(): SurveyDocument {
 function createRequest(
   prompt: string,
   currentDocument = createDocument(),
-  options: { focusBlockId?: unknown; stream?: boolean } = {}
+  options: { focusBlockId?: unknown; referencedBlocks?: unknown; stream?: boolean } = {}
 ) {
   return new Request('http://localhost/api/ai/changes', {
     method: 'POST',
@@ -128,7 +128,50 @@ describe('POST /api/ai/changes', () => {
     expect(input.focusedBlockId).toBe(expected);
   });
 
-  it('keeps focus across automatic fallback from Google drafts to streaming tool calls', async () => {
+  it('rejects malformed or excessive references before starting a model request', async () => {
+    setLocalAiConfig();
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    for (const referencedBlocks of [[{ id: 'a', label: '' }], Array(11).fill({ id: 'a', label: '题目' })]) {
+      const response = await POST(createRequest('编辑', createDocument(), { referencedBlocks }));
+      expect(response.status).toBe(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('normalizes professional fields, references and temporary condition ids in a full draft', async () => {
+    setLocalAiConfig();
+    const document = createDocument();
+    document.blocks = [{ id: 'block-date', type: 'date', label: '到访日期', placeholder: '请选择' }];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildCompletion({
+      summary: '已修改 block-date',
+      blocks: [
+        { type: 'date', existingId: 'block-date', label: '首次到访日期' },
+        { type: 'nps', id: 'score', label: '是否推荐', minLabel: '不会', maxLabel: '一定会' },
+        {
+          type: 'number', label: '购买数量', min: 0, max: 20, unit: '件',
+          visibleWhen: { blockId: 'score', operator: 'equals', value: '10' }
+        }
+      ]
+    }));
+    const reference = { id: 'block-date', label: '到访日期' };
+    const response = await POST(createRequest('完善问卷', document, {
+      referencedBlocks: [reference, { id: 'stale', label: '旧题' }]
+    }));
+    expect(response.status).toBe(200);
+    const input = JSON.parse(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).messages.at(-1).content);
+    expect(input.referencedBlocks).toEqual([reference]);
+    const payload = await response.json();
+    expect(payload.summary).not.toContain('block-date');
+    const [date, score, number] = payload.nextDocument.blocks;
+    expect(date).toMatchObject({ id: 'block-date', type: 'date', placeholder: '请选择', label: '首次到访日期' });
+    expect(score).toMatchObject({ type: 'nps', minLabel: '不会', maxLabel: '一定会' });
+    expect(number).toMatchObject({
+      type: 'number', min: 0, max: 20, unit: '件',
+      visibleWhen: { blockId: score.id, operator: 'equals', value: '10' }
+    });
+  });
+
+  it('keeps focus and references across automatic fallback from Google drafts to streaming tool calls', async () => {
     setAiCatalog([
       {
         id: 'google', api: 'google-generate-content', baseUrl: 'https://google.example/v1',
@@ -154,11 +197,15 @@ describe('POST /api/ai/changes', () => {
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(event)}\n\n`));
 
-    const response = await POST(createRequest(prompt, document, { focusBlockId: ' block-target ', stream: true }));
+    const referencedBlocks = document.blocks.map(({ id }) => ({ id, label: '姓名' }));
+    const response = await POST(createRequest(prompt, document, {
+      focusBlockId: ' block-target ', referencedBlocks, stream: true
+    }));
     const events = (await response.text()).trim().split('\n').map((line) => JSON.parse(line));
     const [draft, tools] = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-    expect(JSON.parse(draft.contents.at(-1).parts[0].text)).toMatchObject({ prompt, focusedBlockId: 'block-target' });
-    expect(JSON.parse(tools.messages.at(-1).content)).toMatchObject({ instruction: prompt, focusedBlockId: 'block-target' });
+    const context = { referencedBlocks, focusedBlockId: 'block-target' };
+    expect(JSON.parse(draft.contents.at(-1).parts[0].text)).toMatchObject({ prompt, ...context });
+    expect(JSON.parse(tools.messages.at(-1).content)).toMatchObject({ instruction: prompt, ...context });
     expect(events.at(-1)).toMatchObject({
       type: 'done',
       changeSet: {

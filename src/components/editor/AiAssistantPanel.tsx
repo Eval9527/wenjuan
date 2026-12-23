@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AiBlockMentionPicker, type BlockReferenceTag } from '@/components/editor/AiBlockMentionPicker';
+import { BlockTypeIcon } from '@/components/editor/BlockTypeIcon';
 import { useShortcutModifier } from '@/hooks/useShortcutModifier';
 import {
   aiDraftChangeSetSchema,
@@ -10,6 +12,7 @@ import {
   type ChangeOperation
 } from '@/features/ai-assistant/types';
 import { AiChangePreview, blockDisplayText, describeOperationBriefly } from '@/components/editor/AiChangePreview';
+import { getBlockDisplayText } from '@/features/block-library/definitions';
 import { useEditorStore } from './editor-store-context';
 
 const QUICK_PROMPTS = [
@@ -313,16 +316,86 @@ export function AiAssistantPanel({
   const normalizedInitialPrompt = initialPrompt?.trim() ?? '';
   const [prompt, setPrompt] = useState(normalizedInitialPrompt);
   const [conversationHistory, setConversationHistory] = useState<AiConversationTurn[]>([]);
+  const [referencedBlockIds, setReferencedBlockIds] = useState<string[]>([]);
+  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState('');
+  const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [liveOperations, setLiveOperations] = useState<string[]>([]);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const hasAutoRequestedRef = useRef(false);
   const lastExternalPromptIdRef = useRef<number | null>(null);
   const shortcutModifier = useShortcutModifier();
   const interactionDisabled = readOnly || isLoading || isGenerating;
   const conversationRounds = Math.ceil(conversationHistory.length / 2);
+
+  const referencedTags = useMemo<BlockReferenceTag[]>(() => {
+    const idSet = new Set(referencedBlockIds);
+    return survey.blocks
+      .map((block, index) => ({
+        id: block.id,
+        label: getBlockDisplayText(block),
+        type: block.type,
+        index: index + 1
+      }))
+      .filter((item) => idSet.has(item.id));
+  }, [referencedBlockIds, survey.blocks]);
+
+  const selectedRefIdSet = useMemo(() => new Set(referencedTags.map((tag) => tag.id)), [referencedTags]);
+
+  function attachReferenceBlock(blockId: string) {
+    setReferencedBlockIds((current) => (current.includes(blockId) ? current : [...current, blockId]));
+  }
+
+  function removeReferenceBlock(blockId: string) {
+    setReferencedBlockIds((current) => current.filter((id) => id !== blockId));
+  }
+
+  function handlePromptChange(nextValue: string, caretPosition?: number | null) {
+    setPrompt(nextValue);
+
+    const caret = typeof caretPosition === 'number' ? caretPosition : nextValue.length;
+    const beforeCaret = nextValue.slice(0, caret);
+    const match = beforeCaret.match(/(?:^|\s)([@#])([^\s@#]{0,20})$/);
+
+    if (match && survey.blocks.length > 0) {
+      const triggerToken = match[1] + match[2];
+      const start = caret - triggerToken.length;
+      setMentionRange({ start, end: caret });
+      setMentionQuery(match[2]);
+      setMentionPickerOpen(true);
+    } else if (mentionRange) {
+      setMentionPickerOpen(false);
+      setMentionRange(null);
+      setMentionQuery('');
+    }
+  }
+
+  function handleSelectMentionTag(tag: BlockReferenceTag) {
+    attachReferenceBlock(tag.id);
+    const displayTag = `#${tag.label} `;
+
+    if (mentionRange) {
+      const nextValue = `${prompt.slice(0, mentionRange.start)}${displayTag}${prompt.slice(mentionRange.end)}`;
+      setPrompt(nextValue);
+      const nextCaret = mentionRange.start + displayTag.length;
+      window.setTimeout(() => {
+        textareaRef.current?.focus();
+        textareaRef.current?.setSelectionRange(nextCaret, nextCaret);
+      }, 0);
+    } else if (!prompt.includes(`#${tag.label}`)) {
+      const separator = prompt && !/\s$/.test(prompt) ? ' ' : '';
+      setPrompt(`${prompt}${separator}${displayTag}`);
+      window.setTimeout(() => textareaRef.current?.focus(), 0);
+    }
+
+    setMentionPickerOpen(false);
+    setMentionRange(null);
+    setMentionQuery('');
+  }
 
   useEffect(() => {
     return () => {
@@ -374,6 +447,9 @@ export function AiAssistantPanel({
 
       lastExternalPromptIdRef.current = targetId;
       setPrompt(nextPrompt);
+      if (focusBlockId) {
+        setReferencedBlockIds([focusBlockId]);
+      }
       void requestChangesRef.current(nextPrompt, { focusBlockId });
       onExternalPromptConsumedRef.current?.();
     }, 0);
@@ -404,6 +480,15 @@ export function AiAssistantPanel({
 
     const blockLabels = new Map(survey.blocks.map((block) => [block.id, blockDisplayText(block)]));
 
+    const mergedReferences = options.focusBlockId
+      ? (() => {
+          const target = survey.blocks.find((block) => block.id === options.focusBlockId);
+          return target ? [{ id: target.id, label: getBlockDisplayText(target) }] : [];
+        })()
+      : referencedTags.map((tag) => ({ id: tag.id, label: tag.label }));
+    const effectiveFocusBlockId =
+      options.focusBlockId ?? (mergedReferences.length === 1 ? mergedReferences[0].id : undefined);
+
     try {
       const response = await fetch('/api/ai/changes', {
         method: 'POST',
@@ -415,7 +500,8 @@ export function AiAssistantPanel({
           currentDocument: survey,
           modelSelection: 'auto',
           stream: true,
-          ...(options.focusBlockId ? { focusBlockId: options.focusBlockId } : {}),
+          ...(effectiveFocusBlockId ? { focusBlockId: effectiveFocusBlockId } : {}),
+          ...(mergedReferences.length > 0 ? { referencedBlocks: mergedReferences } : {}),
           ...(conversationHistory.length > 0 ? { history: conversationHistory } : {})
         }),
         signal: abortController.signal
@@ -548,27 +634,89 @@ export function AiAssistantPanel({
         </div>
       ) : null}
 
-      <label className="ui-field">
+      <div className="ui-field relative">
         <div className="flex items-center justify-between gap-2">
           <span className="ui-field-label">AI 指令</span>
-          <span className="text-[11px] text-[#9b9a94]">{shortcutModifier} + Enter 生成</span>
+          <div className="flex items-center gap-2">
+            {survey.blocks.length > 0 && !interactionDisabled ? (
+              <button
+                aria-expanded={mentionPickerOpen}
+                aria-label="引用题目"
+                className="inline-flex items-center gap-1 rounded-md border border-black/[0.08] bg-white px-2 py-0.5 text-[11px] font-medium text-[#4338ca] transition-colors hover:border-[#4f46e5]/30 hover:bg-[#eef2ff]/60"
+                onClick={() => {
+                  setMentionRange(null);
+                  setMentionQuery('');
+                  setMentionPickerOpen((open) => !open);
+                }}
+                type="button"
+              >
+                <span aria-hidden="true">#</span>
+                <span>引用题目</span>
+              </button>
+            ) : null}
+            <span className="text-[11px] text-[#9b9a94]">{shortcutModifier} + Enter 生成</span>
+          </div>
         </div>
-        <textarea
-          aria-label="AI prompt"
-          className="ui-textarea"
-          disabled={interactionDisabled}
-          onChange={(event) => setPrompt(event.target.value)}
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && prompt.trim() && !interactionDisabled) {
-              event.preventDefault();
-              void requestChanges();
-            }
+
+        <AiBlockMentionPicker
+          blocks={survey.blocks}
+          onClose={() => {
+            setMentionPickerOpen(false);
+            setMentionRange(null);
+            setMentionQuery('');
           }}
-          placeholder="例如：生成一个用户满意度问卷，先给我一个标题、姓名填写、满意度评分和改进方向多选。"
-          rows={5}
-          value={prompt}
+          onSelect={handleSelectMentionTag}
+          open={mentionPickerOpen}
+          query={mentionQuery}
+          selectedIds={selectedRefIdSet}
         />
-      </label>
+
+        <div className="rounded-xl border border-black/[0.14] bg-white transition-all focus-within:border-[#4f46e5] focus-within:ring-[3px] focus-within:ring-[#4f46e5]/12">
+          {referencedTags.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-black/[0.06] bg-[#faf9f6] px-2.5 py-2 rounded-t-xl" data-testid="ai-referenced-tags">
+              {referencedTags.map((tag) => (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#4f46e5]/22 bg-[#eef2ff] py-0.5 pl-2 pr-1.5 text-[11.5px] font-medium text-[#312e81]"
+                  key={tag.id}
+                >
+                  <BlockTypeIcon className="text-[#4f46e5]" size={12} type={tag.type} />
+                  <span className="max-w-[140px] truncate">
+                    #{String(tag.index).padStart(2, '0')} {tag.label}
+                  </span>
+                  <button
+                    aria-label={`移除引用 ${tag.label}`}
+                    className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[#4f46e5]/70 transition-colors hover:bg-[#4f46e5]/15 hover:text-[#312e81]"
+                    disabled={interactionDisabled}
+                    onClick={() => removeReferenceBlock(tag.id)}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <textarea
+            aria-label="AI prompt"
+            className="min-h-[112px] w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] leading-6 text-[#161615] outline-none placeholder:text-[#9b9a94] disabled:bg-[#faf9f6] disabled:text-[#6e6d68]"
+            disabled={interactionDisabled}
+            onChange={(event) => handlePromptChange(event.target.value, event.target.selectionStart)}
+            onKeyDown={(event) => {
+              if (mentionPickerOpen && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key)) {
+                return;
+              }
+              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && prompt.trim() && !interactionDisabled) {
+                event.preventDefault();
+                void requestChanges();
+              }
+            }}
+            placeholder="输入需求，或键入 # / @ 选择并引用指定题目（如：给 #参与场次 增加 2 个选项）"
+            ref={textareaRef}
+            rows={5}
+            value={prompt}
+          />
+        </div>
+      </div>
 
       <button
         aria-label={isLoading ? '生成中' : '生成修改建议'}

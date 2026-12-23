@@ -105,7 +105,7 @@ export function SurveyRecentResponsesTable({
 
   if (!responses.length) {
     return (
-      <p className="m-0 rounded-xl bg-[#f8fafc] px-4 py-6 text-center text-sm text-[#667085]">
+      <p className="m-0 rounded-xl bg-[#faf9f6] px-4 py-6 text-center text-sm text-[#6e6d68]">
         还没有收到答卷。分享填写页后，数据会自动汇总到这里。
       </p>
     );
@@ -113,30 +113,30 @@ export function SurveyRecentResponsesTable({
 
   return (
     <>
-      <div className="overflow-x-auto rounded-xl border border-[#d7dee8]">
+      <div className="overflow-x-auto rounded-xl border border-black/[0.08]">
         <table className="w-full border-collapse bg-white text-left text-sm">
-          <thead className="bg-[#f8fafc] text-[#667085]">
+          <thead className="bg-[#faf9f6] text-[#6e6d68]">
             <tr>
-              <th className="border-b border-[#d7dee8] px-4 py-3 font-[600] whitespace-nowrap">提交时间</th>
-              <th className="border-b border-[#d7dee8] px-4 py-3 font-[600]">答卷内容</th>
-              <th className="border-b border-[#d7dee8] px-4 py-3 text-right font-[600] whitespace-nowrap">操作</th>
+              <th className="border-b border-black/[0.07] px-4 py-3 font-[600] whitespace-nowrap">提交时间</th>
+              <th className="border-b border-black/[0.07] px-4 py-3 font-[600]">答卷内容</th>
+              <th className="border-b border-black/[0.07] px-4 py-3 text-right font-[600] whitespace-nowrap">操作</th>
             </tr>
           </thead>
           <tbody>
             {responses.map((response) => (
-              <tr className="hover:bg-[#f8fafc]" key={response.id}>
-                <td className="border-b border-[#eef2f6] px-4 py-3 text-[#667085] whitespace-nowrap">
+              <tr className="transition-colors hover:bg-[#faf9f6]" key={response.id}>
+                <td className="border-b border-black/[0.05] px-4 py-3 tabular-nums text-[#6e6d68] whitespace-nowrap">
                   {formatSubmittedAt(response.submittedAt)}
                 </td>
-                <td className="border-b border-[#eef2f6] px-4 py-3 text-[#101828]">
+                <td className="border-b border-black/[0.05] px-4 py-3 text-[#161615]">
                   {Object.values(response.answers)
                     .map((value) => (Array.isArray(value) ? value.join('、') : value))
                     .filter(Boolean)
                     .join('；') || (isPublicSample ? '仅文本答复（不公开）' : '未填写')}
                 </td>
-                <td className="border-b border-[#eef2f6] px-4 py-3 text-right whitespace-nowrap">
+                <td className="border-b border-black/[0.05] px-4 py-3 text-right whitespace-nowrap">
                   <button
-                    className="ui-btn ui-btn-ghost !min-h-[30px] !px-2.5 text-xs text-[#2563eb]"
+                    className="ui-btn ui-btn-ghost !min-h-[30px] !px-2.5 text-xs font-medium text-[#4338ca]"
                     onClick={() => setSelectedResponse(response)}
                     type="button"
                   >
@@ -153,26 +153,26 @@ export function SurveyRecentResponsesTable({
         <div
           aria-labelledby="response-detail-title"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f172a]/50 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#161615]/45 p-4 backdrop-blur-[3px]"
           onClick={() => setSelectedResponse(null)}
           role="dialog"
         >
           <div
-            className="flex max-h-[82vh] w-full max-w-lg flex-col rounded-2xl border border-[#e2e8f0] bg-white shadow-2xl"
+            className="flex max-h-[82vh] w-full max-w-lg flex-col rounded-2xl border border-black/[0.09] bg-white shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-[#e2e8f0] px-6 py-4">
+            <div className="flex items-start justify-between gap-3 border-b border-black/[0.07] px-6 py-4">
               <div>
-                <h3 className="m-0 text-base font-semibold text-[#101828]" id="response-detail-title">
+                <h3 className="m-0 text-base font-semibold text-[#161615]" id="response-detail-title">
                   单份答卷详情
                 </h3>
-                <p className="mt-1 mb-0 text-xs text-[#667085]">
+                <p className="mt-1 mb-0 text-xs text-[#6e6d68]">
                   提交于 {formatSubmittedAt(selectedResponse.submittedAt)} · 版本 v{selectedResponse.version}
                 </p>
               </div>
               <button
                 aria-label="关闭详情"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#667085] hover:bg-[#f1f5f9] hover:text-[#101828]"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#6e6d68] hover:bg-[#f5f4f0] hover:text-[#161615]"
                 onClick={() => setSelectedResponse(null)}
                 type="button"
               >
@@ -189,16 +189,16 @@ export function SurveyRecentResponsesTable({
                     : '未填写');
 
                 return (
-                  <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3" key={question.id}>
-                    <div className="text-xs font-medium text-[#667085]">
+                  <div className="rounded-xl border border-black/[0.07] bg-[#faf9f6] p-3.5" key={question.id}>
+                    <div className="text-xs font-medium text-[#6e6d68]">
                       {index + 1}. {getBlockDisplayText(question)}
                     </div>
-                    <div className="mt-1.5 whitespace-pre-wrap text-sm text-[#101828]">{formatted}</div>
+                    <div className="mt-1.5 whitespace-pre-wrap text-sm text-[#161615]">{formatted}</div>
                   </div>
                 );
               })}
             </div>
-            <div className="flex justify-end border-t border-[#e2e8f0] px-6 py-3">
+            <div className="flex justify-end border-t border-black/[0.07] px-6 py-3">
               <button className="ui-btn ui-btn-secondary" onClick={() => setSelectedResponse(null)} type="button">
                 关闭
               </button>

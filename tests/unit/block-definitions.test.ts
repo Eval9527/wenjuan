@@ -40,7 +40,10 @@ describe('block definitions', () => {
       ['singleChoice', 'single'],
       ['multiChoice', 'multiple'],
       ['select', 'single'],
-      ['rating', 'rating']
+      ['rating', 'rating'],
+      ['date', 'date'],
+      ['number', 'number'],
+      ['nps', 'nps']
     ]);
   });
 
@@ -51,7 +54,10 @@ describe('block definitions', () => {
     expect(properties.type.enum).toEqual(blockTypes);
     expect(getBlockTypesWithField('options')).toEqual(['singleChoice', 'multiChoice', 'select']);
     expect(properties.options.description).toContain('适用题型：singleChoice、multiChoice、select。');
-    expect(properties.placeholder.description).toContain('适用题型：input、textarea、select。');
+    expect(properties.placeholder.description).toContain('适用题型：input、textarea、select、date、number。');
+    expect(getBlockTypesWithField('visibleWhen')).toEqual(blockTypes.filter((type) => blockDefinitions[type].answer !== 'none'));
+    expect(getBlockTypesWithField('unit')).toEqual(['number']);
+    expect(getBlockTypesWithField('minLabel')).toEqual(['nps']);
     expect(properties.maxRating.description).toContain('适用题型：rating。');
     expect(properties.maxRating).toMatchObject({ type: 'integer', minimum: 3, maximum: 10 });
   });

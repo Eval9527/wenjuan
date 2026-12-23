@@ -19,6 +19,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { resolveDragMove, restrictToVerticalTranslate } from '@/features/editor-core/drag-sort';
 import { blockDefinitions, blockTypes, getBlockDisplayText } from '@/features/block-library/definitions';
 import type { SurveyBlock } from '@/features/survey-schema/schema';
+import { BlockTypeIcon } from './BlockTypeIcon';
 import { PALETTE_BLOCK_DRAG_TYPE } from './editor-dnd';
 import { useEditorStore } from './editor-store-context';
 import { useEffect, useRef, useState } from 'react';
@@ -217,7 +218,9 @@ export function BlockPalette({
                       }}
                       type="button"
                     >
-                      <span className="editor-palette-icon" aria-hidden="true">{item.icon}</span>
+                      <span className="editor-palette-icon" aria-hidden="true">
+                        <BlockTypeIcon size={15} type={item.type} />
+                      </span>
                       <span className="min-w-0 flex-1 text-[13px] font-medium text-[#1f1f1d] truncate">{item.label}</span>
                     </button>
                   ))}

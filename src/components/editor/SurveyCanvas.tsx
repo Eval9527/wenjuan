@@ -56,6 +56,7 @@ function hasPaletteBlockDrag(dataTransfer: DataTransfer) {
 function SortableCanvasBlockCard({
   block,
   questionNumber,
+  logicLabel,
   selectedBlockId,
   onSelect,
   readOnly,
@@ -63,6 +64,7 @@ function SortableCanvasBlockCard({
 }: {
   block: SurveyBlock;
   questionNumber?: number;
+  logicLabel?: string;
   selectedBlockId: string | null;
   onSelect: (blockId: string) => void;
   readOnly: boolean;
@@ -127,6 +129,18 @@ function SortableCanvasBlockCard({
           <circle cx="10" cy="16" r="1.5" />
         </svg>
       </button>
+
+      {logicLabel ? (
+        <div className="editor-logic-badge" data-testid="canvas-logic-badge">
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 3v12" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <path d="M18 9a9 9 0 0 1-9 9" />
+          </svg>
+          <span>{logicLabel}</span>
+        </div>
+      ) : null}
 
       <Renderer block={block} mode="editor-preview" questionNumber={questionNumber} />
     </article>
@@ -285,8 +299,15 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
               <div className="editor-canvas-list" data-testid="editor-canvas-list">
                 {(() => {
                   let questionIndex = 0;
+                  const blockLabelMap = new Map(survey.blocks.map((item) => [item.id, getBlockDisplayText(item)]));
                   return survey.blocks.map((block) => {
                     const questionNumber = isQuestionBlock(block) ? ++questionIndex : undefined;
+                    const visibleWhen = 'visibleWhen' in block ? block.visibleWhen : undefined;
+                    const logicLabel = visibleWhen
+                      ? `分叉显示 · 当「${blockLabelMap.get(visibleWhen.blockId) ?? '前置题'}」${
+                          visibleWhen.operator === 'notEquals' ? '≠' : visibleWhen.operator === 'includes' ? '包含' : '='
+                        } ${visibleWhen.value}`
+                      : undefined;
                     return (
                       <Fragment key={block.id}>
                         {paletteDropTarget?.active && paletteDropTarget.beforeBlockId === block.id ? (
@@ -294,6 +315,7 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
                         ) : null}
                         <SortableCanvasBlockCard
                           block={block}
+                          logicLabel={logicLabel}
                           onSelect={selectBlock}
                           questionNumber={questionNumber}
                           readOnly={readOnly}
