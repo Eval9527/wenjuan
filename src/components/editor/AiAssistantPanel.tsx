@@ -277,6 +277,9 @@ export function AiAssistantPanel({
     };
   }, []);
 
+  const requestChangesRef = useRef(requestChanges);
+  requestChangesRef.current = requestChanges;
+
   useEffect(() => {
     const nextPrompt = initialPrompt?.trim();
 
@@ -291,7 +294,7 @@ export function AiAssistantPanel({
 
       hasAutoRequestedRef.current = true;
       setPrompt(nextPrompt);
-      void requestChanges(nextPrompt, { clearAiPromptFromUrl: true });
+      void requestChangesRef.current(nextPrompt, { clearAiPromptFromUrl: true });
     }, 0);
 
     return () => {

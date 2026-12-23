@@ -36,7 +36,7 @@ export function HomeSurveyActions({
 
       const payload = await response.json();
       window.location.href = `/editor/${payload.surveyId}`;
-    } catch (error) {
+    } catch {
       setActionMessage('复制问卷失败');
       setTimeout(() => setActionMessage(''), 2000);
       setIsDuplicating(false);

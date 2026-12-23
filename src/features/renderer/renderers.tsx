@@ -14,7 +14,7 @@ type BlockRendererProps<T extends SurveyBlock> = {
   mode: RendererMode;
 };
 
-function blockClass(type: 'title' | 'paragraph' | 'question', _mode: RendererMode) {
+function blockClass(type: 'title' | 'paragraph' | 'question') {
   if (type === 'title') {
     return 'survey-block survey-block--title';
   }
@@ -50,7 +50,7 @@ export function TitleBlockRenderer({ block, mode }: BlockRendererProps<TitleBloc
   const Tag = block.level === 1 ? 'h1' : block.level === 2 ? 'h2' : 'h3';
 
   return (
-    <section className={blockClass('title', mode)} data-mode={mode} style={{ textAlign: block.align ?? 'left' }}>
+    <section className={blockClass('title')} data-mode={mode} style={{ textAlign: block.align ?? 'left' }}>
       <Tag className="survey-title-heading" data-level={String(block.level)} data-align={block.align ?? 'left'}>
         {block.label}
       </Tag>
@@ -87,7 +87,7 @@ function ParagraphText({ content }: { content: string }) {
 export function ParagraphBlockRenderer({ block, mode }: BlockRendererProps<ParagraphBlock>) {
   return (
     <section
-      className={blockClass('paragraph', mode)}
+      className={blockClass('paragraph')}
       data-mode={mode}
       style={{ textAlign: block.align ?? 'left' }}
     >
@@ -101,7 +101,7 @@ export function ParagraphBlockRenderer({ block, mode }: BlockRendererProps<Parag
 export function InputBlockRenderer({ block, mode }: BlockRendererProps<InputBlock>) {
   const isEditor = mode === 'editor-preview';
   return (
-    <section className={blockClass('question', mode)} data-mode={mode}>
+    <section className={blockClass('question')} data-mode={mode}>
       <QuestionHeader description={block.description} label={block.label} required={block.required} />
       <input
         aria-label={block.label}
@@ -128,7 +128,7 @@ function ChoiceField({
 }) {
   const isEditor = mode === 'editor-preview';
   return (
-    <fieldset className={blockClass('question', mode) + ' survey-choice-group'} data-mode={mode}>
+    <fieldset className={blockClass('question') + ' survey-choice-group'} data-mode={mode}>
       <legend>
         <QuestionHeader description={block.description} label={block.label} required={block.required} />
       </legend>

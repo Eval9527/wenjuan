@@ -80,7 +80,7 @@ function SortableCanvasBlockCard({
 
   return (
     <article
-      aria-selected={isSelected}
+      data-selected={isSelected ? 'true' : 'false'}
       className={[
         'editor-canvas-card',
         isSelected ? 'editor-canvas-card--selected' : ''

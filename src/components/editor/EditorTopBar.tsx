@@ -144,7 +144,7 @@ export function EditorTopBar({
       await navigator.clipboard.writeText(fillUrl);
       setCopyMessage('分享链接已复制');
       setTimeout(() => setCopyMessage(''), 2000);
-    } catch (error) {
+    } catch {
       setCopyMessage('复制失败');
       setTimeout(() => setCopyMessage(''), 2000);
     }

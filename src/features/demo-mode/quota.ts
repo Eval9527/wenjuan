@@ -134,7 +134,7 @@ export async function recordAiUsage({ store, visitorId, ipHash, now }: { store: 
   await store.recordEvent({ type: 'ai', visitorId, ipHash, surveyId: null, createdAt: demoEventNow(now).toISOString() });
 }
 
-export async function assertSubmitQuota({ store, ipHash, surveyId, now = new Date() }: { store: DemoUsageStore; visitorId: string; ipHash: string; surveyId: string; now?: Date }) {
+export async function assertSubmitQuota({ store, ipHash, now = new Date() }: { store: DemoUsageStore; visitorId: string; ipHash: string; surveyId: string; now?: Date }) {
   const config = getDemoModeConfig();
   if (!config.enabled) return;
 
