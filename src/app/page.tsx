@@ -155,12 +155,12 @@ export default async function HomePage({
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-[13px] text-[#57534e]">
               <span className="mr-0.5 text-[#78716c]">或者尝试：</span>
               <HomeTemplateLinks templates={surveyTemplateCatalog.map(({ key, title }) => ({ key, title }))} />
-              <a
+              <Link
                 className="home-template-pill border! border-black/[0.07]! bg-white/80! text-[#57534e]! hover:border-black/15! hover:bg-white! hover:text-[#141413]!"
                 href="/new"
               >
                 空白开始
-              </a>
+              </Link>
             </div>
           </div>
         </section>
@@ -172,7 +172,7 @@ export default async function HomePage({
             { label: '已发布', value: publishedSurveys, href: '/surveys?status=published' },
             { label: '累计答卷', value: totalResponses, href: '/surveys?status=responded' }
           ].map((item) => (
-            <a
+            <Link
               className="group flex items-center justify-between rounded-xl border border-black/[0.07] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_14px_rgba(20,20,19,0.06)]"
               href={item.href}
               key={item.label}
@@ -183,7 +183,7 @@ export default async function HomePage({
               <strong className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[#141413]">
                 {item.value}
               </strong>
-            </a>
+            </Link>
           ))}
         </section>
 
@@ -203,12 +203,12 @@ export default async function HomePage({
 
             <div className="flex items-center gap-3">
               {filteredSurveys.length > 5 ? (
-                <a
+                <Link
                   className="text-sm font-medium text-[#4f46e5] transition-colors hover:text-[#3730a3] hover:underline"
                   href={getSurveyCenterHref(status)}
                 >
                   查看全部
-                </a>
+                </Link>
               ) : null}
             </div>
           </div>
@@ -249,6 +249,7 @@ export default async function HomePage({
                     <div className="shrink-0">
                       <HomeSurveyActions
                         closed={Boolean(survey.closedAt)}
+                        full={isFull}
                         isSample={Boolean(survey.isSample)}
                         published={Boolean(survey.publishedVersion)}
                         responseCount={survey.responseCount}
@@ -265,12 +266,12 @@ export default async function HomePage({
               <strong className="text-[16px] font-medium text-[#141413]">还没有可展示的问卷</strong>
               <p className="mt-2 mb-0 text-[14px] text-[#57534e]">{statusMeta.empty}</p>
               {status === 'all' ? (
-                <a
+                <Link
                   className="mt-5 inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
                   href="/new"
                 >
                   立即创建
-                </a>
+                </Link>
               ) : null}
             </div>
           )}

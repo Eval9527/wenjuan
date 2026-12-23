@@ -1,6 +1,7 @@
 'use client';
 
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useShortcutModifier } from '@/hooks/useShortcutModifier';
 import { surveyTemplateCatalog, type SurveyTemplateKey } from '@/features/survey-schema/templates';
 
 const PLACEHOLDER_ROTATION_MS = 3200;
@@ -30,6 +31,7 @@ export function HomeQuickGenerateForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const shortcutModifier = useShortcutModifier();
   const activeTemplate = templates[activeIndex % templates.length] ?? surveyTemplateCatalog[0];
 
   useEffect(() => {
@@ -117,7 +119,7 @@ export function HomeQuickGenerateForm() {
             </button>
           ))}
           <span className="ml-1.5 hidden text-[11px] font-medium text-[#8c8a84] sm:inline">
-            ⌘ + Enter 快速生成
+            {shortcutModifier} + Enter 快速生成
           </span>
         </div>
 

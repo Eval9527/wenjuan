@@ -80,32 +80,21 @@ function attachAiMetadata(changeSet: AiDraftChangeSet, candidate: AiModelCandida
   };
 }
 
-async function callCandidate({
-  prompt,
-  currentDocument,
-  candidate,
-  timeoutMs,
-  history,
-  signal,
-  onEvent
-}: {
+type ChangeRequest = {
   prompt: string;
   currentDocument: SurveyDocument;
-  candidate: AiModelCandidate;
-  timeoutMs: number;
+  focusBlockId?: string;
   history?: AiConversationTurn[];
   signal: AbortSignal;
   onEvent?: ProgressListener;
+};
+
+async function callCandidate({ onEvent, ...input }: ChangeRequest & {
+  candidate: AiModelCandidate;
+  timeoutMs: number;
 }) {
-  if (!candidate.toolCalling) {
-    const changeSet = await buildLocalAiChangeSet({
-      prompt,
-      currentDocument,
-      candidate,
-      timeoutMs,
-      signal,
-      ...(history?.length ? { history } : {})
-    });
+  if (!input.candidate.toolCalling) {
+    const changeSet = await buildLocalAiChangeSet(input);
     if (!changeSet) {
       throw new AiRouteError(502, GENERIC_AI_ERROR_MESSAGE);
     }
@@ -117,12 +106,7 @@ async function callCandidate({
 
   try {
     return await buildToolChangeSet({
-      prompt,
-      currentDocument,
-      candidate,
-      timeoutMs,
-      signal,
-      ...(history?.length ? { history } : {}),
+      ...input,
       onEvent: (event) => {
         hasEmitted = true;
         onEvent?.(event);
@@ -137,30 +121,12 @@ async function callCandidate({
   }
 }
 
-async function buildExplicitModelChangeSet({
-  prompt,
-  currentDocument,
-  candidate,
-  history,
-  signal,
-  onEvent
-}: {
-  prompt: string;
-  currentDocument: SurveyDocument;
-  candidate: AiModelCandidate;
-  history?: AiConversationTurn[];
-  signal: AbortSignal;
-  onEvent?: ProgressListener;
-}) {
+async function buildExplicitModelChangeSet(input: ChangeRequest, candidate: AiModelCandidate) {
   try {
     const changeSet = await callCandidate({
-      prompt,
-      currentDocument,
+      ...input,
       candidate,
-      timeoutMs: candidate.singleTimeoutMs ?? SINGLE_MODEL_TIMEOUT_MS,
-      history,
-      signal,
-      onEvent
+      timeoutMs: candidate.singleTimeoutMs ?? SINGLE_MODEL_TIMEOUT_MS
     });
     return attachAiMetadata(changeSet, candidate);
   } catch (error) {
@@ -180,21 +146,7 @@ async function buildExplicitModelChangeSet({
   }
 }
 
-async function buildAutoModelChangeSet({
-  prompt,
-  currentDocument,
-  candidates,
-  history,
-  signal,
-  onEvent
-}: {
-  prompt: string;
-  currentDocument: SurveyDocument;
-  candidates: AiModelCandidate[];
-  history?: AiConversationTurn[];
-  signal: AbortSignal;
-  onEvent?: ProgressListener;
-}) {
+async function buildAutoModelChangeSet(input: ChangeRequest, candidates: AiModelCandidate[]) {
   const timedOutModels: string[] = [];
   const attempts = candidates.slice(0, AUTO_MAX_MODEL_SWITCHES + 1);
   let hasNonTimeoutFailure = false;
@@ -202,13 +154,9 @@ async function buildAutoModelChangeSet({
   for (const candidate of attempts) {
     try {
       const changeSet = await callCandidate({
-        prompt,
-        currentDocument,
+        ...input,
         candidate,
-        timeoutMs: candidate.autoTimeoutMs ?? AUTO_MODEL_TIMEOUT_MS,
-        history,
-        signal,
-        onEvent
+        timeoutMs: candidate.autoTimeoutMs ?? AUTO_MODEL_TIMEOUT_MS
       });
       return attachAiMetadata(changeSet, candidate, timedOutModels);
     } catch (error) {
@@ -236,30 +184,16 @@ async function buildAutoModelChangeSet({
   );
 }
 
-async function buildAiChangeSet({
-  prompt,
-  currentDocument,
-  modelSelection,
-  history,
-  signal,
-  onEvent
-}: {
-  prompt: string;
-  currentDocument: SurveyDocument;
-  modelSelection: string;
-  history?: AiConversationTurn[];
-  signal: AbortSignal;
-  onEvent?: ProgressListener;
-}) {
+async function buildAiChangeSet(input: ChangeRequest, modelSelection: string) {
   const candidates = getAiModelCandidates();
 
   if (candidates.length === 0) {
-    return buildFallbackChangeSet(prompt, currentDocument, BUILTIN_NO_MODEL_NOTICE);
+    return buildFallbackChangeSet(input.prompt, input.currentDocument, BUILTIN_NO_MODEL_NOTICE);
   }
 
   const shouldUseAuto = candidates.length >= 2 && modelSelection === 'auto';
   if (shouldUseAuto) {
-    return buildAutoModelChangeSet({ prompt, currentDocument, candidates, history, signal, onEvent });
+    return buildAutoModelChangeSet(input, candidates);
   }
 
   const candidate = modelSelection === 'auto'
@@ -270,7 +204,7 @@ async function buildAiChangeSet({
     throw new AiRouteError(400, '请选择一个可用的 AI 模型。');
   }
 
-  return buildExplicitModelChangeSet({ prompt, currentDocument, candidate, history, signal, onEvent });
+  return buildExplicitModelChangeSet(input, candidate);
 }
 
 function toErrorPayload(error: unknown): { error: string; status: number; code?: string } | null {
@@ -298,6 +232,7 @@ export async function POST(request: Request) {
   const currentDocument: SurveyDocument = surveyDocumentSchema.parse(body.currentDocument);
   const modelSelection = parseModelSelection(body);
   const history = parseHistory(body);
+  const focusBlockId = typeof body.focusBlockId === 'string' ? body.focusBlockId.trim() : undefined;
 
   async function run(onEvent?: ProgressListener): Promise<AiDraftChangeSet> {
     if (getAiModelCandidates().length === 0) {
@@ -319,11 +254,11 @@ export async function POST(request: Request) {
     const changeSet = await buildAiChangeSet({
       prompt,
       currentDocument,
-      modelSelection,
-      history,
+      ...(focusBlockId ? { focusBlockId } : {}),
+      ...(history ? { history } : {}),
       signal: request.signal,
       onEvent
-    });
+    }, modelSelection);
 
     if (changeSet.source !== 'builtin' && demoContext) {
       await recordAiUsage({

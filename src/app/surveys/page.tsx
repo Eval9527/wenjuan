@@ -211,7 +211,11 @@ export default async function SurveysPage({
           {pagedSurveys.length ? (
             <div className="flex flex-col gap-3">
               {pagedSurveys.map((survey) => {
-                const isCollecting = Boolean(survey.publishedVersion) && !survey.closedAt;
+                const isFull =
+                  Boolean(survey.publishedVersion) &&
+                  responseLimit !== null &&
+                  survey.responseCount >= responseLimit;
+                const isCollecting = Boolean(survey.publishedVersion) && !survey.closedAt && !isFull;
 
                 return (
                   <article
@@ -239,6 +243,7 @@ export default async function SurveysPage({
                     <div className="shrink-0">
                       <HomeSurveyActions
                         closed={Boolean(survey.closedAt)}
+                        full={isFull}
                         isSample={Boolean(survey.isSample)}
                         published={Boolean(survey.publishedVersion)}
                         responseCount={survey.responseCount}
@@ -254,12 +259,12 @@ export default async function SurveysPage({
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/15 bg-white/60 py-16 text-center">
               <strong className="text-[16px] font-medium text-[#141413]">没有匹配的问卷</strong>
               <p className="mb-0 mt-2 text-[14px] text-[#57534e]">{getEmptyText(status)}</p>
-              <a
+              <Link
                 className="mt-5 inline-flex h-9 items-center justify-center rounded-lg bg-[#141413] px-4 text-sm font-medium text-white transition-colors hover:bg-[#292927]"
                 href="/new"
               >
                 生成新问卷
-              </a>
+              </Link>
             </div>
           )}
 

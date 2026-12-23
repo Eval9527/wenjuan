@@ -37,7 +37,7 @@ export function InspectorPanel({
   onQuickAiPrompt
 }: {
   readOnly?: boolean;
-  onQuickAiPrompt?: (prompt: string) => void;
+  onQuickAiPrompt?: (prompt: string, focusBlockId?: string) => void;
 }) {
   const selectedBlock = useEditorStore((state) =>
     state.survey.blocks.find((block) => block.id === state.selectedBlockId) ?? null
@@ -114,10 +114,11 @@ export function InspectorPanel({
           </div>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <button
-              className="ui-btn ui-btn-secondary !min-h-[34px] !px-3 text-xs"
+              className="ui-btn ui-btn-secondary !min-h-[32px] !px-3 text-xs"
               onClick={() =>
                 onQuickAiPrompt(
-                  `润色「${displayText}」（id: ${selectedBlock.id}）的文案，让表达更清晰自然，保持题型和其余题目不变`
+                  `润色「${displayText}」的文案，让表达更清晰自然，保持题型和其余题目不变`,
+                  selectedBlock.id
                 )
               }
               type="button"
@@ -126,10 +127,11 @@ export function InspectorPanel({
             </button>
             {options && 'label' in selectedBlock ? (
               <button
-                className="ui-btn ui-btn-secondary !min-h-[34px] !px-3 text-xs"
+                className="ui-btn ui-btn-secondary !min-h-[32px] !px-3 text-xs"
                 onClick={() =>
                   onQuickAiPrompt(
-                    `为「${selectedBlock.label}」（id: ${selectedBlock.id}）补充 2-3 个常见且互斥的合理选项，保留已有选项，不要改动其他题目`
+                    `为「${selectedBlock.label}」补充 2-3 个常见且互斥的合理选项，保留已有选项，不要改动其他题目`,
+                    selectedBlock.id
                   )
                 }
                 type="button"

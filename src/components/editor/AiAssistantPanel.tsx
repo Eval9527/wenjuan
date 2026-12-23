@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useShortcutModifier } from '@/hooks/useShortcutModifier';
 import {
   aiDraftChangeSetSchema,
   changeOperationSchema,
@@ -184,20 +185,6 @@ function GlobalSurveySettings({ readOnly = false }: { readOnly?: boolean }) {
 const AI_GENERATION_ERROR_MESSAGE = 'AI 暂时没能生成修改建议，请稍后重试或换个说法。';
 const AI_GENERATION_ABORTED_MESSAGE = '已中断生成，当前问卷没有变化。';
 
-type AiModelOption = {
-  id: string;
-  alias: string;
-  providerAlias: string;
-  primary: boolean;
-};
-
-type AiModelOptionsResponse = {
-  mode: 'configured' | 'builtin-only';
-  defaultSelection: string;
-  showSelector: boolean;
-  models: AiModelOption[];
-};
-
 class AiRequestError extends Error {
   constructor(message: string) {
     super(message);
@@ -207,18 +194,6 @@ class AiRequestError extends Error {
 
 function isAbortError(error: unknown) {
   return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function isAiModelOptionsResponse(value: unknown): value is AiModelOptionsResponse {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  const payload = value as Partial<AiModelOptionsResponse>;
-  return (payload.mode === 'configured' || payload.mode === 'builtin-only') &&
-    typeof payload.defaultSelection === 'string' &&
-    typeof payload.showSelector === 'boolean' &&
-    Array.isArray(payload.models);
 }
 
 function isSafeUserFacingAiError(message: string) {
@@ -322,7 +297,7 @@ export function AiAssistantPanel({
   onGenerationStateChange
 }: {
   initialPrompt?: string;
-  externalPrompt?: { id: number; prompt: string } | null;
+  externalPrompt?: { id: number; prompt: string; focusBlockId?: string } | null;
   onExternalPromptConsumed?: () => void;
   readOnly?: boolean;
   readOnlyMessage?: string;
@@ -342,47 +317,16 @@ export function AiAssistantPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [liveOperations, setLiveOperations] = useState<string[]>([]);
-  const [modelOptions, setModelOptions] = useState<AiModelOptionsResponse | null>(null);
-  const [modelSelection, setModelSelection] = useState('auto');
   const abortControllerRef = useRef<AbortController | null>(null);
   const hasAutoRequestedRef = useRef(false);
   const lastExternalPromptIdRef = useRef<number | null>(null);
+  const shortcutModifier = useShortcutModifier();
   const interactionDisabled = readOnly || isLoading || isGenerating;
-  const showModelSelector = Boolean(modelOptions?.showSelector && modelOptions.models.length >= 2);
   const conversationRounds = Math.ceil(conversationHistory.length / 2);
 
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
-    };
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-
-    async function loadModelOptions() {
-      try {
-        const response = await fetch('/api/ai/models');
-        if (!response.ok) {
-          return;
-        }
-
-        const payload = await response.json();
-        if (!mounted || !isAiModelOptionsResponse(payload)) {
-          return;
-        }
-
-        setModelOptions(payload);
-        setModelSelection(payload.defaultSelection || 'auto');
-      } catch {
-        // The selector is progressive enhancement; generation can still proceed.
-      }
-    }
-
-    void loadModelOptions();
-
-    return () => {
-      mounted = false;
     };
   }, []);
 
@@ -422,6 +366,7 @@ export function AiAssistantPanel({
     }
 
     const targetId = externalPrompt.id;
+    const focusBlockId = externalPrompt.focusBlockId;
     const timer = window.setTimeout(() => {
       if (lastExternalPromptIdRef.current === targetId) {
         return;
@@ -429,7 +374,7 @@ export function AiAssistantPanel({
 
       lastExternalPromptIdRef.current = targetId;
       setPrompt(nextPrompt);
-      void requestChangesRef.current(nextPrompt);
+      void requestChangesRef.current(nextPrompt, { focusBlockId });
       onExternalPromptConsumedRef.current?.();
     }, 0);
 
@@ -442,6 +387,7 @@ export function AiAssistantPanel({
     nextPrompt = prompt,
     options: {
       clearAiPromptFromUrl?: boolean;
+      focusBlockId?: string;
     } = {}
   ) {
     if (readOnly || isLoading || isGenerating) {
@@ -467,8 +413,9 @@ export function AiAssistantPanel({
         body: JSON.stringify({
           prompt: nextPrompt,
           currentDocument: survey,
-          modelSelection,
+          modelSelection: 'auto',
           stream: true,
+          ...(options.focusBlockId ? { focusBlockId: options.focusBlockId } : {}),
           ...(conversationHistory.length > 0 ? { history: conversationHistory } : {})
         }),
         signal: abortController.signal
@@ -571,13 +518,13 @@ export function AiAssistantPanel({
 
       {conversationHistory.length > 0 ? (
         <div
-          className="flex flex-col gap-2 rounded-xl border border-[#4f46e5]/18 bg-[#eef2ff]/45 p-3"
+          className="flex flex-col gap-2 rounded-xl border border-black/[0.08] bg-[#faf9f6] p-3"
           data-testid="ai-conversation-context"
         >
-          <div className="flex items-center justify-between gap-2 text-xs text-[#4338ca]">
-            <span className="font-[600]">本轮对话上下文（{conversationRounds} 轮）</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-[#6b6b66]">
+            <span className="font-[600] text-[#3f3f3a]">本轮对话上下文（{conversationRounds} 轮）</span>
             <button
-              className="font-[600] text-[#4338ca] underline-offset-2 hover:underline disabled:opacity-50"
+              className="font-[500] text-[#6b6b66] transition-colors hover:text-[#141413] disabled:opacity-50"
               disabled={interactionDisabled}
               onClick={() => setConversationHistory([])}
               type="button"
@@ -590,10 +537,11 @@ export function AiAssistantPanel({
               .filter((turn) => turn.role === 'user')
               .map((turn, index) => (
                 <div
-                  className="self-end max-w-[95%] rounded-lg bg-[#18181b] px-2.5 py-1.5 text-xs leading-5 text-white"
+                  className="flex items-start gap-2 rounded-lg border border-black/[0.06] bg-white px-2.5 py-1.5 text-xs leading-5 text-[#3f3f3a]"
                   key={`user-${index}`}
                 >
-                  {turn.content}
+                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#4f46e5]/65" />
+                  <span className="min-w-0 flex-1 break-words">{turn.content}</span>
                 </div>
               ))}
           </div>
@@ -603,7 +551,7 @@ export function AiAssistantPanel({
       <label className="ui-field">
         <div className="flex items-center justify-between gap-2">
           <span className="ui-field-label">AI 指令</span>
-          <span className="text-[11px] text-[#9b9a94]">⌘ + Enter 生成</span>
+          <span className="text-[11px] text-[#9b9a94]">{shortcutModifier} + Enter 生成</span>
         </div>
         <textarea
           aria-label="AI prompt"
@@ -621,29 +569,6 @@ export function AiAssistantPanel({
           value={prompt}
         />
       </label>
-
-      {showModelSelector ? (
-        <label className="ui-field ai-model-selector">
-          <span className="ui-field-label">AI 模型</span>
-          <select
-            aria-label="AI 模型"
-            className="ui-select"
-            disabled={interactionDisabled}
-            onChange={(event) => setModelSelection(event.target.value)}
-            value={modelSelection}
-          >
-            <option value="auto">auto 模式</option>
-            {modelOptions?.models.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.alias} · {model.providerAlias}
-              </option>
-            ))}
-          </select>
-          <span className="text-xs leading-5 text-[#667085]">
-            auto 模式会优先使用主模型，超时后自动切换备用模型。
-          </span>
-        </label>
-      ) : null}
 
       <button
         aria-label={isLoading ? '生成中' : '生成修改建议'}

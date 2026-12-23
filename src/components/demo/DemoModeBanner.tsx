@@ -7,11 +7,11 @@ export function DemoModeBanner() {
 
   return (
     <div
-      className="border-b border-[#fed7aa] bg-[#fff7ed] px-4 py-2.5 text-center text-sm text-[#9a3412]"
+      className="border-b border-black/[0.06] bg-[#efede7]/90 px-4 py-2 text-center text-[12.5px] leading-5 text-[#5c5a54]"
       role="status"
     >
-      <strong className="font-semibold text-[#c2410c]">公开演示模式</strong>
-      <span className="mx-2 text-[#f97316]">·</span>
+      <strong className="font-semibold text-[#141413]">公开演示模式</strong>
+      <span aria-hidden="true" className="mx-2 text-[#a8a59e]">·</span>
       <span>AI 和提交频率有限制，问卷与答卷数据会定期清理，请不要填写敏感信息。</span>
     </div>
   );

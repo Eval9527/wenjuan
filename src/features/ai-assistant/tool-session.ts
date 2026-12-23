@@ -15,6 +15,7 @@ export type AiProgressEvent =
 // operation as soon as it arrives, and the finished batch becomes the change set.
 export async function buildToolChangeSet({
   prompt,
+  focusBlockId,
   history,
   currentDocument,
   candidate,
@@ -24,6 +25,7 @@ export async function buildToolChangeSet({
   onEvent
 }: {
   prompt: string;
+  focusBlockId?: string;
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   candidate: AiModelCandidate;
@@ -35,7 +37,8 @@ export async function buildToolChangeSet({
   const interpreter = createToolCallInterpreter(currentDocument);
   let rejectedCount = 0;
 
-  for await (const call of streamToolCalls({ candidate, prompt, history, currentDocument, timeoutMs, fetchImpl, signal })) {
+  const calls = streamToolCalls({ candidate, prompt, focusBlockId, history, currentDocument, timeoutMs, fetchImpl, signal });
+  for await (const call of calls) {
     const result = interpreter.interpret(call);
 
     if (result.ok) {

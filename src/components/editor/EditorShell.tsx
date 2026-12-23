@@ -37,13 +37,11 @@ function clearEditorUrlParams(paramNames: string[]) {
 function SideTab({
   active,
   children,
-  tone = 'default',
   onClick,
   disabled = false
 }: {
   active: boolean;
   children: React.ReactNode;
-  tone?: 'default' | 'primary';
   onClick: () => void;
   disabled?: boolean;
 }) {
@@ -52,7 +50,7 @@ function SideTab({
       aria-selected={active}
       className={[
         'editor-side-tab',
-        active ? (tone === 'primary' ? 'editor-side-tab--active editor-side-tab--primary' : 'editor-side-tab--active') : ''
+        active ? 'editor-side-tab--active' : ''
       ].join(' ')}
       disabled={disabled}
       onClick={onClick}
@@ -96,17 +94,21 @@ export function EditorShell({
   const externalAiPromptSeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<'ai' | 'inspector'>('ai');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
-  const [externalAiPrompt, setExternalAiPrompt] = useState<{ id: number; prompt: string } | null>(null);
+  const [externalAiPrompt, setExternalAiPrompt] = useState<{
+    id: number;
+    prompt: string;
+    focusBlockId?: string;
+  } | null>(null);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditorInteractionLocked = isLocked || isAiGenerating;
 
-  const handleQuickAiPrompt = useCallback((prompt: string) => {
+  const handleQuickAiPrompt = useCallback((prompt: string, focusBlockId?: string) => {
     if (isEditorInteractionLocked) {
       return;
     }
 
     externalAiPromptSeqRef.current += 1;
-    setExternalAiPrompt({ id: externalAiPromptSeqRef.current, prompt });
+    setExternalAiPrompt({ id: externalAiPromptSeqRef.current, prompt, focusBlockId });
     setActiveTab('ai');
   }, [isEditorInteractionLocked]);
 
@@ -281,7 +283,14 @@ export function EditorShell({
           <SurveyCanvas readOnly={isEditorInteractionLocked} />
           <aside className="editor-side-panel editor-side-panel--right">
             <div aria-label="面板切换" className="editor-side-tabs" role="tablist">
-              <SideTab active={activeTab === 'ai'} onClick={() => setActiveTab('ai')} tone="primary">AI 助手</SideTab>
+              <SideTab active={activeTab === 'ai'} onClick={() => setActiveTab('ai')}>
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <svg aria-hidden="true" className="text-[#4f46e5]" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+                  </svg>
+                  <span>AI 助手</span>
+                </span>
+              </SideTab>
               <SideTab active={activeTab === 'inspector'} disabled={isAiGenerating} onClick={() => setActiveTab('inspector')}>组件属性</SideTab>
             </div>
             <div className="editor-side-scroll flex-1 p-4">

@@ -190,7 +190,8 @@ describe('Editor single-question quick AI actions and multi-turn history', () =>
       expect(postCalls).toHaveLength(1);
       const body = JSON.parse(String(postCalls[0]?.[1]?.body));
       expect(body.prompt).toContain('你更期待哪个环节？');
-      expect(body.prompt).toContain('single-1');
+      expect(body.prompt).not.toContain('single-1');
+      expect(body.focusBlockId).toBe('single-1');
     });
 
     expect(screen.getByRole('tab', { name: 'AI 助手' })).toHaveAttribute('aria-selected', 'true');

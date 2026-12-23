@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 
 export function HomeSurveyActions({
@@ -9,7 +10,8 @@ export function HomeSurveyActions({
   published,
   responseCount,
   isSample = false,
-  closed = false
+  closed = false,
+  full = false
 }: {
   surveyId: string;
   title?: string;
@@ -17,6 +19,7 @@ export function HomeSurveyActions({
   responseCount: number;
   isSample?: boolean;
   closed?: boolean;
+  full?: boolean;
 }) {
   const [actionMessage, setActionMessage] = useState('');
   const [isDuplicating, setIsDuplicating] = useState(false);
@@ -25,12 +28,39 @@ export function HomeSurveyActions({
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
+  const menuContainerRef = useRef<HTMLDivElement>(null);
+
   const fillPath = `/f/${surveyId}`;
   const dataPath = `/surveys/${surveyId}/data`;
   const hasResponses = responseCount > 0;
-  const actionCount = published && hasResponses ? 2 : 1;
-  const isCollecting = published && !closed;
+  const canCollect = published && !closed && !full;
   const isBusy = isDuplicating || isTogglingClosed || isDeleting;
+  const actionCount = canCollect && hasResponses ? 2 : 1;
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+
+    function handlePointerDown(event: MouseEvent) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
 
   function handleOpenShare() {
     const resolvedUrl = typeof window !== 'undefined' ? `${window.location.origin}${fillPath}` : fillPath;
@@ -110,6 +140,24 @@ export function HomeSurveyActions({
     }
   }
 
+  const primaryHref = published
+    ? hasResponses
+      ? dataPath
+      : canCollect
+        ? fillPath
+        : `/editor/${surveyId}`
+    : `/editor/${surveyId}`;
+
+  const primaryLabel = published
+    ? hasResponses
+      ? '查看问卷数据'
+      : canCollect
+        ? '查看填写页'
+        : '查看问卷'
+    : isSample
+      ? '查看问卷'
+      : '继续编辑';
+
   return (
     <>
       <div
@@ -121,14 +169,14 @@ export function HomeSurveyActions({
       >
         {actionMessage ? <span className="survey-card-actions__message">{actionMessage}</span> : null}
 
-        {isCollecting ? (
+        {canCollect ? (
           <button
             aria-label="分享问卷"
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 text-sm font-medium whitespace-nowrap text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3] max-sm:col-start-1 max-sm:h-10 max-sm:w-full"
+            className="inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] font-medium whitespace-nowrap text-[#3f3f3a] transition-colors hover:border-black/20 hover:bg-[#f6f5f1] hover:text-[#141413]"
             onClick={handleOpenShare}
             type="button"
           >
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="18" cy="5" r="3" />
               <circle cx="6" cy="12" r="3" />
               <circle cx="18" cy="19" r="3" />
@@ -139,44 +187,42 @@ export function HomeSurveyActions({
           </button>
         ) : null}
 
-        {published && hasResponses ? (
-          <a
-            className="ui-btn ui-btn-secondary rounded-lg! border-black/10! bg-white! text-[#141413]! shadow-none! hover:border-black/20! hover:bg-[#f7f6f3]!"
+        {canCollect && hasResponses ? (
+          <Link
+            className="inline-flex h-[34px] shrink-0 items-center justify-center rounded-lg border border-black/[0.1] bg-white px-3.5 text-[13px] font-medium whitespace-nowrap text-[#3f3f3a] transition-colors hover:border-black/20 hover:bg-[#f6f5f1] hover:text-[#141413]"
             href={fillPath}
           >
             填写页
-          </a>
+          </Link>
         ) : null}
 
-        <a
-          className="ui-btn ui-btn-primary rounded-lg! border-[#141413]! bg-[#141413]! text-white! shadow-none! hover:bg-[#292927]!"
-          href={published ? (hasResponses ? dataPath : fillPath) : `/editor/${surveyId}`}
+        <Link
+          className="inline-flex h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#141413] px-4 text-[13px] font-medium whitespace-nowrap text-white transition-colors hover:bg-[#2a2a28]"
+          href={primaryHref}
         >
-          {published ? (hasResponses ? '查看问卷数据' : '查看填写页') : isSample ? '查看问卷' : '继续编辑'}
-        </a>
+          {primaryLabel}
+        </Link>
 
-        <div
-          className="survey-card-more"
-          onFocus={() => setMenuOpen(true)}
-          onMouseEnter={() => setMenuOpen(true)}
-          onMouseLeave={() => setMenuOpen(false)}
-        >
+        <div className="survey-card-more" ref={menuContainerRef}>
           <button
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             aria-label="更多操作"
-            className="survey-card-more__trigger border-black/10! bg-white! text-[#57534e]! hover:border-black/20! hover:bg-[#f7f6f3]! hover:text-[#141413]! hover:shadow-none!"
+            className="survey-card-more__trigger"
             onClick={() => setMenuOpen((open) => !open)}
             type="button"
           >
             <span aria-hidden="true">•••</span>
           </button>
           {menuOpen ? (
-            <div className="survey-card-more__menu border-black/10! shadow-[0_14px_32px_rgba(20,20,19,0.12)]!" role="menu">
+            <div className="survey-card-more__menu" role="menu">
               <button
                 className="survey-card-more__item"
                 disabled={isBusy}
-                onClick={handleDuplicateSurvey}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void handleDuplicateSurvey();
+                }}
                 role="menuitem"
                 type="button"
               >
@@ -186,7 +232,10 @@ export function HomeSurveyActions({
                 <button
                   className="survey-card-more__item"
                   disabled={isBusy}
-                  onClick={handleToggleClosed}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleToggleClosed();
+                  }}
                   role="menuitem"
                   type="button"
                 >
@@ -197,9 +246,12 @@ export function HomeSurveyActions({
                 <button
                   className="survey-card-more__item"
                   disabled={isBusy}
-                  onClick={handleDeleteSurvey}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleDeleteSurvey();
+                  }}
                   role="menuitem"
-                  style={isDeleting ? undefined : { color: '#b42318' }}
+                  style={isDeleting ? undefined : { color: '#dc2626' }}
                   type="button"
                 >
                   {isDeleting ? '删除中...' : '删除问卷'}

@@ -25,11 +25,15 @@ function createDocument(): SurveyDocument {
   };
 }
 
-function createRequest(prompt: string, currentDocument = createDocument()) {
+function createRequest(
+  prompt: string,
+  currentDocument = createDocument(),
+  options: { focusBlockId?: unknown; stream?: boolean } = {}
+) {
   return new Request('http://localhost/api/ai/changes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, currentDocument })
+    body: JSON.stringify({ prompt, currentDocument, ...options })
   });
 }
 
@@ -95,6 +99,73 @@ describe('POST /api/ai/changes', () => {
     }
     setAiModelCatalogForTests(null);
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['  block-target  ', 'block-target'],
+    ['block-deleted', undefined],
+    ['   ', undefined],
+    [42, undefined]
+  ])('passes only a valid focus (%s) to the draft model without changing the visible prompt', async (focusBlockId, expected) => {
+    setLocalAiConfig();
+    const document = createDocument();
+    document.blocks = [{ id: 'block-target', type: 'input', label: '姓名' }];
+    const prompt = '润色这道题';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildCompletion({
+      summary: expected ? '润色了 block-target 的文案' : '润色了题目文案',
+      title: document.title,
+      blocks: [{ ...document.blocks[0], label: '您的姓名' }]
+    }));
+
+    const response = await POST(createRequest(prompt, document, { focusBlockId }));
+    expect(response.status).toBe(200);
+    const changeSet = await response.json();
+    expect(changeSet.userIntent).toBe(prompt);
+    expect(changeSet.summary).toBe(expected ? '修改 1 个题目' : '润色了题目文案');
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const input = JSON.parse(body.messages.at(-1).content);
+    expect(input.prompt).toBe(prompt);
+    expect(input.focusedBlockId).toBe(expected);
+  });
+
+  it('keeps focus across automatic fallback from Google drafts to streaming tool calls', async () => {
+    setAiCatalog([
+      {
+        id: 'google', api: 'google-generate-content', baseUrl: 'https://google.example/v1',
+        apiKeyEnv: 'TEST_LOCAL_AI_KEY', models: [{ id: 'draft', primary: true }]
+      },
+      {
+        id: 'tools', api: 'openai-completions', baseUrl: 'https://tools.example/v1',
+        apiKeyEnv: 'TEST_LOCAL_AI_KEY', models: [{ id: 'tool-model', toolCalling: true }]
+      }
+    ]);
+    const document = createDocument();
+    document.blocks = [
+      { id: 'block-first', type: 'input', label: '姓名' },
+      { id: 'block-target', type: 'input', label: '姓名' }
+    ];
+    const prompt = '润色这道题';
+    const call = {
+      index: 0,
+      function: { name: 'update_block', arguments: JSON.stringify({ blockId: 'block-target', label: '您的姓名' }) }
+    };
+    const event = { choices: [{ delta: { tool_calls: [call] } }] };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(event)}\n\n`));
+
+    const response = await POST(createRequest(prompt, document, { focusBlockId: ' block-target ', stream: true }));
+    const events = (await response.text()).trim().split('\n').map((line) => JSON.parse(line));
+    const [draft, tools] = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(JSON.parse(draft.contents.at(-1).parts[0].text)).toMatchObject({ prompt, focusedBlockId: 'block-target' });
+    expect(JSON.parse(tools.messages.at(-1).content)).toMatchObject({ instruction: prompt, focusedBlockId: 'block-target' });
+    expect(events.at(-1)).toMatchObject({
+      type: 'done',
+      changeSet: {
+        userIntent: prompt,
+        nextDocument: { blocks: [document.blocks[0], { id: 'block-target', label: '您的姓名' }] }
+      }
+    });
   });
 
   it('calls the configured local OpenAI-compatible model and converts its JSON draft into a preview changeset', async () => {

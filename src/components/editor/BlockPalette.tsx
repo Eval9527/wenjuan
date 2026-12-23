@@ -100,9 +100,9 @@ function SortableOutlineItem({
         </span>
       </button>
       <button className="editor-outline-main" disabled={readOnly} onClick={() => onSelect(block.id)} type="button">
-        <span className="w-5 text-xs text-[#94a3b8] shrink-0">{index + 1}.</span>
+        <span className="w-5 text-[11px] font-medium tabular-nums text-[#9b9a94] shrink-0">{index + 1}.</span>
         <span className="flex-1 text-left truncate">{displayLabel}</span>
-        <span className="text-[11px] bg-white border border-[#e2e8f0] px-1.5 py-0.5 rounded text-[#64748b] shrink-0">
+        <span className="w-[56px] text-center text-[11px] font-medium bg-[#f6f5f1] border border-black/[0.06] py-0.5 rounded-md text-[#6b6b66] shrink-0">
           {blockDefinitions[block.type].name}
         </span>
       </button>
@@ -197,8 +197,8 @@ export function BlockPalette({
 
             {groups.map((group) => (
               <section className="editor-palette-group" key={group.title}>
-                <h3 className="mb-3 text-[13px] font-bold text-[#64748b]">{group.title}</h3>
-                <div className="grid gap-2">
+                <h3 className="mb-2.5 text-[11.5px] font-semibold tracking-wider text-[#8c8b85] uppercase">{group.title}</h3>
+                <div className="grid grid-cols-2 gap-2">
                   {group.items.map((item) => (
                     <button
                       aria-label={item.label}
@@ -218,9 +218,7 @@ export function BlockPalette({
                       type="button"
                     >
                       <span className="editor-palette-icon" aria-hidden="true">{item.icon}</span>
-                      <span className="flex flex-col min-w-0">
-                        <span className="text-[14px] font-semibold text-[#1e293b] truncate">{item.label}</span>
-                      </span>
+                      <span className="min-w-0 flex-1 text-[13px] font-medium text-[#1f1f1d] truncate">{item.label}</span>
                     </button>
                   ))}
                 </div>

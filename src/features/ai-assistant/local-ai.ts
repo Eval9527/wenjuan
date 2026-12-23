@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { buildChangeSetFromTarget } from './change-set';
+import { getFocusedBlockId } from './tools';
 import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet } from './types';
 import { getAiModelCandidates, type AiModelCandidate } from './model-config';
 import {
@@ -231,11 +232,13 @@ function buildSystemPrompt() {
   ].join('\n');
 }
 
-function buildUserPrompt(prompt: string, currentDocument: SurveyDocument) {
+function buildUserPrompt(prompt: string, currentDocument: SurveyDocument, focusedBlockId?: string) {
   return JSON.stringify({
     prompt,
+    focusedBlockId,
     currentDocument,
     constraints: {
+      ...(focusedBlockId ? { focus: '只优化 focusedBlockId 对应的题目，保留其 id 和其他题目，返回完整问卷。摘要和题目文案中不要出现内部 id。' } : {}),
       flow: 'AI 结果必须先成为 changeset preview，用户点击应用后才会写入编辑器。',
       allowedBlockTypes: blockTypes,
       uiLanguage: 'zh-CN'
@@ -276,7 +279,14 @@ export function googleConversation(history?: AiConversationTurn[]) {
   }));
 }
 
-function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: SurveyDocument, history?: AiConversationTurn[]) {
+function buildAiRequest(
+  config: LocalAiConfig,
+  prompt: string,
+  currentDocument: SurveyDocument,
+  history?: AiConversationTurn[],
+  focusBlockId?: string
+) {
+  const user = buildUserPrompt(prompt, currentDocument, focusBlockId);
   if (config.api === 'google-generate-content') {
     return {
       url: `${config.baseUrl}/models/${encodeURIComponent(config.model)}:generateContent`,
@@ -295,7 +305,7 @@ function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: 
             ...googleConversation(history),
             {
               role: 'user',
-              parts: [{ text: buildUserPrompt(prompt, currentDocument) }]
+              parts: [{ text: user }]
             }
           ],
           generationConfig: {
@@ -328,7 +338,7 @@ function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: 
         messages: [
           { role: 'system', content: buildSystemPrompt() },
           ...recentConversation(history),
-          { role: 'user', content: buildUserPrompt(prompt, currentDocument) }
+          { role: 'user', content: user }
         ]
       })
     } satisfies RequestInit
@@ -380,6 +390,7 @@ function parseJsonFromCompletion(content: string) {
 
 async function fetchLocalAiDraft({
   prompt,
+  focusBlockId,
   history,
   currentDocument,
   config,
@@ -387,6 +398,7 @@ async function fetchLocalAiDraft({
   signal
 }: {
   prompt: string;
+  focusBlockId?: string;
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   config: LocalAiConfig;
@@ -403,7 +415,7 @@ async function fetchLocalAiDraft({
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
-    const request = buildAiRequest(config, prompt, currentDocument, history);
+    const request = buildAiRequest(config, prompt, currentDocument, history, focusBlockId);
     const response = await fetchImpl(request.url, {
       ...request.init,
       signal: controller.signal
@@ -629,6 +641,7 @@ function buildChangeSetFromDraft(prompt: string, currentDocument: SurveyDocument
 
 export async function buildLocalAiChangeSet({
   prompt,
+  focusBlockId,
   history,
   currentDocument,
   env = process.env,
@@ -638,6 +651,7 @@ export async function buildLocalAiChangeSet({
   signal
 }: {
   prompt: string;
+  focusBlockId?: string;
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   env?: NodeJS.ProcessEnv;
@@ -672,7 +686,14 @@ export async function buildLocalAiChangeSet({
   });
 
   try {
-    const draft = await fetchLocalAiDraft({ prompt, history, currentDocument, config, fetchImpl, signal });
+    const focusedBlockId = getFocusedBlockId(currentDocument, focusBlockId);
+    const draft = await fetchLocalAiDraft({
+      prompt, focusBlockId: focusedBlockId, history, currentDocument, config, fetchImpl, signal
+    });
+    // Fall back to the operation summary if the model echoed the internal id.
+    if (focusedBlockId && draft.summary?.includes(focusedBlockId)) {
+      delete draft.summary;
+    }
     const changeSet = buildChangeSetFromDraft(prompt, currentDocument, draft);
     logAiDebug(config, {
       event: 'success',

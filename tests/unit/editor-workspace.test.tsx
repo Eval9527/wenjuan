@@ -76,7 +76,56 @@ describe('server-rendered editor page', () => {
 
 describe('EditorWorkspace', () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  function mockNavigation(referrer: string) {
+    const replace = vi.fn();
+    vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer);
+    vi.stubGlobal('location', { origin: window.location.origin, replace });
+    return replace;
+  }
+
+  it.each([
+    [new URL('/surveys?page=2', window.location.origin).href, '/surveys'],
+    ['https://other.example/surveys', '/'],
+    [new URL('/editor/other', window.location.origin).href, '/'],
+    ['', '/']
+  ])('returns once from %s without pushing history entries', (referrer, target) => {
+    const replace = mockNavigation(referrer);
+    const push = vi.spyOn(window.history, 'pushState');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    render(<EditorWorkspace surveyId="demo" initialData={{ status: 'missing' }} />);
+
+    const back = screen.getByRole('button', { name: '返回上一页' });
+    fireEvent.click(back);
+    fireEvent.click(back);
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
+  it('keeps the unload warning after cancel and skips a second prompt after confirmed back', () => {
+    const replace = mockNavigation('');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    render(<EditorWorkspace surveyId="demo" initialData={{ status: 'missing' }} />);
+    const unload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(unload()).toBe(true);
+    fireEvent.change(screen.getByLabelText('问卷标题'), { target: { value: '尚未保存' } });
+    const back = screen.getByRole('button', { name: '返回上一页' });
+    fireEvent.click(back);
+    expect(replace).not.toHaveBeenCalled();
+    expect(unload()).toBe(false);
+
+    fireEvent.click(back);
+    fireEvent.click(back);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/');
+    expect(unload()).toBe(true);
   });
 
   it('opens initial data synchronously and saves the supplied draft without a detail GET', async () => {
@@ -295,9 +344,7 @@ describe('EditorWorkspace', () => {
   });
 
   it('publishes the latest draft from the editor workspace', async () => {
-    window.history.pushState({}, '', '/surveys');
-    window.history.pushState({}, '', '/editor/demo');
-    const historyGo = vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+    const replace = mockNavigation(new URL('/surveys', window.location.origin).href);
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
 
@@ -417,7 +464,7 @@ describe('EditorWorkspace', () => {
 
     await waitFor(
       () => {
-        expect(historyGo).toHaveBeenCalledWith(-2);
+        expect(replace).toHaveBeenCalledExactlyOnceWith('/surveys');
       },
       { timeout: 2500 }
     );

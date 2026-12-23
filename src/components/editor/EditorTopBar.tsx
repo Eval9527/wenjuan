@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 import { PreviewModeSwitch } from './PreviewModeSwitch';
 import { useEditorStore } from './editor-store-context';
@@ -82,6 +82,7 @@ export function EditorTopBar({
   const [isComposingTitle, setIsComposingTitle] = useState(false);
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const backRequestedRef = useRef(false);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditingDisabled = isLocked || interactionLocked;
   const shouldConfirmLeave = !isLocked && (persistenceState?.status === 'saving' || persistenceState?.status === 'error');
@@ -118,21 +119,18 @@ export function EditorTopBar({
   }
 
   function handleBack() {
+    if (backRequestedRef.current) return;
     if (shouldConfirmLeave && !window.confirm('当前更改还没有保存完成，确定要返回上一页吗？')) {
       return;
     }
 
+    backRequestedRef.current = true;
     if (onBack) {
       onBack();
       return;
     }
 
-    if (window.history.length > 1) {
-      window.history.back();
-      return;
-    }
-
-    window.location.href = '/';
+    window.location.replace('/');
   }
 
   async function handleCopyShareLink() {
@@ -174,7 +172,7 @@ export function EditorTopBar({
   return (
     <header className="editor-topbar flex-wrap gap-2 lg:flex-nowrap">
       <div className="flex flex-1 items-center gap-3 min-w-0">
-        <button onClick={handleBack} className="ui-btn ui-btn-ghost !px-2" title="返回上一页" aria-label="返回上一页">
+        <button type="button" onClick={handleBack} className="ui-btn ui-btn-ghost !px-2" title="返回上一页" aria-label="返回上一页">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
         </button>
         <input

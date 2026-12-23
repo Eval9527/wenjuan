@@ -130,6 +130,7 @@ export function buildToolSystemPrompt() {
     '你是 Wenjuan 问卷编辑器的问卷设计助手。',
     '你只能通过调用工具来修改问卷：在一次回复中发出完成用户指令所需的全部工具调用。不要输出解释文字，也不要把修改内容写成 JSON 文本回复。',
     '只做用户要求的修改：不要改动、重排或删除指令没有提到的题目。',
+    '如果输入包含 focusedBlockId，说明用户当前正在针对该 id 对应的题目发起快捷优化，优先精确修改该 blockId，不要误改其他题目。',
     '如果指令提到的对象在 currentDocument 中不存在，就跳过那一部分，不要用别的题目代替，也不要为它新增题目；如果整条指令都没有可做的事，就不调用任何工具。',
     'currentDocument.blocks 按页面顺序排列，index 是从 1 开始的序号，“第一题”“最后一题”按它判断。引用已有题目时使用它的 id。',
     `题型：${blockTypes.map((type) => `${type}（${blockDefinitions[type].ai.description}）`).join('、')}。`,
@@ -144,7 +145,13 @@ export function buildToolSystemPrompt() {
   ].join('\n');
 }
 
-export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocument) {
+export function getFocusedBlockId(currentDocument: SurveyDocument, focusBlockId?: string) {
+  const id = focusBlockId?.trim();
+  return id && currentDocument.blocks.some((block) => block.id === id) ? id : undefined;
+}
+
+export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocument, focusBlockId?: string) {
+  const focusedBlockId = getFocusedBlockId(currentDocument, focusBlockId);
   const blocks = currentDocument.blocks;
   const title = blocks.find((block) => block.type === 'title');
   const mentioned = blocks.filter((block) => prompt.includes(getBlockDisplayText(block)));
@@ -173,7 +180,8 @@ export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocum
   }
   return JSON.stringify({
     instruction: prompt,
-    ...(hints.length ? { hints } : {}),
+    focusedBlockId,
+    ...(!focusedBlockId && hints.length ? { hints } : {}),
     currentDocument: {
       title: currentDocument.title,
       ...(currentDocument.description ? { description: currentDocument.description } : {}),

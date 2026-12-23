@@ -147,54 +147,21 @@ function WorkspaceEditor({
       message: published ? '已加载已发布版本，只读预览' : isSampleReadOnly ? '示例问卷，只读预览' : '草稿已加载'
     };
   });
-  const allowHistoryBackRef = useRef(false);
-  const pushedHistoryGuardRef = useRef(false);
+  const isLeavingRef = useRef(false);
 
   useEffect(() => {
-    const shouldWarn = persistenceState.status === 'saving' || persistenceState.status === 'error';
-    const message = '当前更改还没有保存完成，确定要离开编辑器吗？';
+    if (persistenceState.status !== 'saving' && persistenceState.status !== 'error') return;
 
     function handleBeforeUnload(event: BeforeUnloadEvent) {
-      if (!shouldWarn) {
-        return;
-      }
+      // The toolbar has already confirmed an intentional departure.
+      if (isLeavingRef.current) return;
 
       event.preventDefault();
-      event.returnValue = message;
-    }
-
-    function handlePopState() {
-      if (allowHistoryBackRef.current) {
-        return;
-      }
-
-      if (!shouldWarn) {
-        allowHistoryBackRef.current = true;
-        window.history.back();
-        return;
-      }
-
-      if (window.confirm(message)) {
-        allowHistoryBackRef.current = true;
-        window.history.back();
-        return;
-      }
-
-      window.history.pushState({ wenjuanEditorGuard: true }, '', window.location.href);
-    }
-
-    if (!pushedHistoryGuardRef.current) {
-      window.history.pushState({ ...(window.history.state ?? {}), wenjuanEditorGuard: true }, '', window.location.href);
-      pushedHistoryGuardRef.current = true;
+      event.returnValue = '当前更改还没有保存完成，确定要离开编辑器吗？';
     }
 
     window.addEventListener('beforeunload', handleBeforeUnload);
-    window.addEventListener('popstate', handlePopState);
-
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      window.removeEventListener('popstate', handlePopState);
-    };
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [persistenceState.status]);
 
   const [publishState, setPublishState] = useState<EditorPublishState>(() =>
@@ -209,14 +176,11 @@ function WorkspaceEditor({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const returnToPreviousPageOrHome = useCallback(() => {
-    allowHistoryBackRef.current = true;
-
-    if (window.history.length <= 2) {
-      window.location.href = '/';
-      return;
-    }
-
-    window.history.go(-2);
+    if (isLeavingRef.current) return;
+    const referrer = document.referrer ? new URL(document.referrer) : null;
+    const fromSurveys = referrer?.origin === window.location.origin && referrer.pathname === '/surveys';
+    isLeavingRef.current = true;
+    window.location.replace(fromSurveys ? '/surveys' : '/');
   }, []);
 
   useEffect(() => {

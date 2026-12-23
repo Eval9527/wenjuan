@@ -7,6 +7,7 @@ import type { SurveyDocument } from '@/features/survey-schema/schema';
 type StreamInput = {
   candidate: AiModelCandidate;
   prompt: string;
+  focusBlockId?: string;
   history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   timeoutMs: number;
@@ -14,9 +15,9 @@ type StreamInput = {
   signal?: AbortSignal;
 };
 
-function buildRequest({ candidate, prompt, currentDocument, history }: StreamInput) {
+function buildRequest({ candidate, prompt, currentDocument, history, focusBlockId }: StreamInput) {
   const system = buildToolSystemPrompt();
-  const user = buildToolUserPrompt(prompt, currentDocument);
+  const user = buildToolUserPrompt(prompt, currentDocument, focusBlockId);
 
   if (candidate.api === 'google-generate-content') {
     return {

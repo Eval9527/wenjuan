@@ -358,12 +358,22 @@ describe('survey lifecycle UI', () => {
     expect(confirmMock).toHaveBeenCalledWith('确定要永久删除这份问卷及所有答卷吗？此操作不可撤销。');
     expect(fetchMock).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '删除问卷' }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/api/surveys/s-1', { method: 'DELETE' });
       expect(reload).toHaveBeenCalledTimes(1);
     });
     third.unmount();
+
+    // Full survey hides share and fill page actions
+    const full = render(
+      createElement(HomeSurveyActions, { closed: false, full: true, published: true, responseCount: 50, surveyId: 's-full' })
+    );
+    expect(screen.queryByRole('button', { name: '分享问卷' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '填写页' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看问卷数据' })).toBeInTheDocument();
+    full.unmount();
 
     // Draft non-sample: shows delete, hides stop/reopen
     const draft = render(

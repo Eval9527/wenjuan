@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildToolUserPrompt, createToolCallInterpreter, surveyToolDefinitions } from '@/features/ai-assistant/tools';
+import { buildToolSystemPrompt, buildToolUserPrompt, createToolCallInterpreter, surveyToolDefinitions } from '@/features/ai-assistant/tools';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -23,6 +23,25 @@ function baseDocument(): SurveyDocument {
 }
 
 describe('document-aware editing hints', () => {
+  it('keeps a valid focus separate from the instruction and avoids conflicting text-based anchors', () => {
+    const document = baseDocument();
+    const prompt = '润色这一题的标题';
+    const input = JSON.parse(buildToolUserPrompt(prompt, document, 'name'));
+    expect(input.instruction).toBe(prompt);
+    expect(input.focusedBlockId).toBe('name');
+    expect(input.hints).toBeUndefined();
+    expect(buildToolSystemPrompt()).toContain('focusedBlockId');
+  });
+
+  it('ignores empty or deleted focus ids without changing the ordinary prompt', () => {
+    const document = baseDocument();
+    const prompt = '给参与场次增加一个选项';
+    const original = buildToolUserPrompt(prompt, document);
+    expect(JSON.parse(original)).not.toHaveProperty('focusedBlockId');
+    expect(buildToolUserPrompt(prompt, document, 'block-deleted')).toBe(original);
+    expect(buildToolUserPrompt(prompt, document, '   ')).toBe(original);
+  });
+
   it('uses actual block ids for anchors and only recommends a single swap for adjacent blocks', () => {
     const hints = (instruction: string) => JSON.parse(buildToolUserPrompt(instruction, baseDocument())).hints;
     expect(hints('把最后一题移到标题后面，删除说明段落（如果有）')).toEqual([

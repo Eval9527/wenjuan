@@ -617,38 +617,16 @@ describe('EditorShell', () => {
     });
   });
 
-  it('shows the AI model selector only when multiple models are configured and posts the chosen model', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-      if (input === '/api/ai/models') {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({
-            mode: 'configured',
-            defaultSelection: 'auto',
-            showSelector: true,
-            models: [
-              { id: 'local:main', alias: '主模型', providerAlias: '本地服务', primary: true },
-              { id: 'local:backup', alias: '备用模型', providerAlias: '本地服务', primary: false }
-            ]
-          })
-        } as Response);
-      }
-
-      return Promise.resolve({
-        ok: true,
-        json: async () => createAiPreviewPayload()
-      } as Response);
-    });
+  it('keeps model routing internal (auto) without exposing a public AI model selector', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => createAiPreviewPayload()
+    } as Response);
 
     render(<EditorShell surveyId="demo" />);
 
-    const selector = await screen.findByLabelText('AI 模型');
-    expect(selector).toHaveValue('auto');
-    expect(screen.getByRole('option', { name: 'auto 模式' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: '主模型 · 本地服务' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: '备用模型 · 本地服务' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('AI 模型')).not.toBeInTheDocument();
 
-    fireEvent.change(selector, { target: { value: 'local:backup' } });
     fireEvent.change(screen.getByLabelText('AI prompt'), {
       target: { value: '生成一个活动报名问卷' }
     });
@@ -658,28 +636,9 @@ describe('EditorShell', () => {
     const postCall = fetchMock.mock.calls.find((call) => call[0] === '/api/ai/changes');
     expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
       prompt: '生成一个活动报名问卷',
-      modelSelection: 'local:backup'
+      modelSelection: 'auto'
     });
-  });
-
-  it('hides the AI model selector when only one model is configured', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        mode: 'configured',
-        defaultSelection: 'legacy:mimo-v2.5',
-        showSelector: false,
-        models: [
-          { id: 'legacy:mimo-v2.5', alias: 'Mimo v2.5', providerAlias: '本地服务', primary: true }
-        ]
-      })
-    } as Response);
-
-    render(<EditorShell surveyId="demo" />);
-
-    await waitFor(() => {
-      expect(screen.queryByLabelText('AI 模型')).not.toBeInTheDocument();
-    });
+    expect(fetchMock.mock.calls.some((call) => call[0] === '/api/ai/models')).toBe(false);
   });
 
   it('shows builtin generator notices returned by the AI changes endpoint', async () => {
