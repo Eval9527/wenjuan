@@ -66,6 +66,23 @@ const signupWithoutIntro: SurveyDocument = {
   blocks: signup.blocks.filter((block) => block.id !== 'intro')
 };
 
+const feedback: SurveyDocument = {
+  ...signup,
+  title: '活动反馈',
+  blocks: [
+    { id: 'heading', type: 'title', label: '活动反馈', level: 1 },
+    { id: 'score', type: 'rating', label: '活动体验', required: true, maxRating: 5 },
+    {
+      id: 'city',
+      type: 'select',
+      label: '参加城市',
+      placeholder: '请选择城市',
+      options: [{ id: 'sh', text: '上海' }, { id: 'hz', text: '杭州' }]
+    },
+    { id: 'comment', type: 'textarea', label: '改进建议' }
+  ]
+};
+
 const blank: SurveyDocument = { id: 'eval', title: '未命名问卷', settings: { submitLabel: '提交' }, meta, blocks: [] };
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -234,7 +251,72 @@ export const evalCases: EvalCase[] = [
     checks: [...scope({ touch: ['intro'] }), block('intro', '段落内容已修改', (item) => textOf(item) === '名额有限，报名成功后会短信通知。')]
   },
 
+  {
+    id: 'field-rating-max',
+    category: '字段修改',
+    instruction: '把“活动体验”从五星评分改为满分 10 分',
+    document: feedback,
+    checks: [
+      ...scope({ touch: ['score'] }),
+      block('score', '评分上限改为 10，保留题目名称和必填设置', (item) =>
+        item.type === 'rating' && item.maxRating === 10 && item.label === '活动体验' && item.required === true
+      )
+    ]
+  },
+  {
+    id: 'field-select-options',
+    category: '字段修改',
+    instruction: '给“参加城市”下拉题的选项末尾加上“南京”',
+    document: feedback,
+    checks: [
+      ...scope({ touch: ['city'] }),
+      block('city', '下拉选项依次是上海、杭州、南京', (item) =>
+        item.type === 'select' && same(optionTexts(item), ['上海', '杭州', '南京'])
+      ),
+      block('city', '保留已有选项 id、标题和占位提示', (item) =>
+        item.type === 'select' && item.label === '参加城市' && item.placeholder === '请选择城市' &&
+        item.options[0]?.id === 'sh' && item.options[1]?.id === 'hz'
+      )
+    ]
+  },
+
   // --- 新增
+  {
+    id: 'add-textarea',
+    category: '新增',
+    instruction: '在最后加一道多行文本题“报名理由”，要求必填',
+    document: signup,
+    checks: [
+      ...scope({ add: 1 }),
+      newBlock('末尾新增必填多行文本题“报名理由”', (item, { after }) =>
+        item.type === 'textarea' && item.label === '报名理由' && item.required === true && after.blocks.at(-1) === item
+      )
+    ]
+  },
+  {
+    id: 'add-rating',
+    category: '新增',
+    instruction: '在“其他建议”前面加一道 5 星评分题“期待程度”',
+    document: signup,
+    checks: [
+      ...scope({ add: 1 }),
+      newBlock('新增五星评分，紧挨其他建议之前', (item, { after }) =>
+        item.type === 'rating' && item.label === '期待程度' && item.maxRating === 5 && isAfter(after, 'note', item.id)
+      )
+    ]
+  },
+  {
+    id: 'add-select',
+    category: '新增',
+    instruction: '加一道下拉单选题“获知渠道”，选项依次是朋友推荐、公众号、其他',
+    document: signup,
+    checks: [
+      ...scope({ add: 1 }),
+      newBlock('新增下拉单选且选项顺序正确', (item) =>
+        item.type === 'select' && item.label === '获知渠道' && same(optionTexts(item), ['朋友推荐', '公众号', '其他'])
+      )
+    ]
+  },
   {
     id: 'add-end',
     category: '新增',
@@ -486,7 +568,28 @@ export const evalCases: EvalCase[] = [
           return [/频率|多久|几次/, /饮品|点什么|喝/, /满意/, /建议|改进|意见/].every((pattern) => pattern.test(labels));
         }
       },
-      { name: '建议题是填写题', test: ({ after }) => after.blocks.some((item) => item.type === 'input' && /建议|改进|意见/.test(item.label)) }
+      {
+        name: '建议题是填写题',
+        test: ({ after }) => after.blocks.some((item) =>
+          (item.type === 'input' || item.type === 'textarea') && /建议|改进|意见/.test(item.label)
+        )
+      }
+    ]
+  },
+  {
+    id: 'generate-course-feedback',
+    category: '从零生成',
+    instruction: '生成一份标题为“课程反馈”的问卷，只要两题，依次是满分 10 分的评分题“课程质量”和长文本题“学习收获”。',
+    document: blank,
+    checks: [
+      { name: '问卷标题和顶部标题为课程反馈', test: ({ after }) =>
+        after.title === '课程反馈' && after.blocks[0]?.type === 'title' && after.blocks[0].label === '课程反馈'
+      },
+      { name: '只有课程质量和学习收获两题，顺序正确', test: ({ after }) =>
+        same(after.blocks.filter((item) => item.type !== 'title' && item.type !== 'paragraph').map(textOf), ['课程质量', '学习收获'])
+      },
+      newBlock('课程质量是 10 分制评分题', (item) => item.type === 'rating' && item.label === '课程质量' && item.maxRating === 10),
+      newBlock('学习收获是多行文本题', (item) => item.type === 'textarea' && item.label === '学习收获')
     ]
   },
   {

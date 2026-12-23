@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   aiDraftChangeSetSchema,
   changeOperationSchema,
+  type AiConversationTurn,
   type AiDraftChangeSet,
   type ChangeOperation
 } from '@/features/ai-assistant/types';
@@ -309,14 +310,20 @@ function clearEditorUrlParams(paramNames: string[]) {
   }
 }
 
+const MAX_CONVERSATION_TURNS = 6;
+
 export function AiAssistantPanel({
   initialPrompt,
+  externalPrompt = null,
+  onExternalPromptConsumed,
   readOnly = false,
   readOnlyMessage = '当前问卷已经收集到答卷，AI 改卷能力暂时关闭，避免直接覆盖已在收集中的版本。',
   isGenerating = false,
   onGenerationStateChange
 }: {
   initialPrompt?: string;
+  externalPrompt?: { id: number; prompt: string } | null;
+  onExternalPromptConsumed?: () => void;
   readOnly?: boolean;
   readOnlyMessage?: string;
   isGenerating?: boolean;
@@ -330,6 +337,7 @@ export function AiAssistantPanel({
   const applyChangeSet = useEditorStore((state) => state.applyChangeSet);
   const normalizedInitialPrompt = initialPrompt?.trim() ?? '';
   const [prompt, setPrompt] = useState(normalizedInitialPrompt);
+  const [conversationHistory, setConversationHistory] = useState<AiConversationTurn[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -338,8 +346,10 @@ export function AiAssistantPanel({
   const [modelSelection, setModelSelection] = useState('auto');
   const abortControllerRef = useRef<AbortController | null>(null);
   const hasAutoRequestedRef = useRef(false);
+  const lastExternalPromptIdRef = useRef<number | null>(null);
   const interactionDisabled = readOnly || isLoading || isGenerating;
   const showModelSelector = Boolean(modelOptions?.showSelector && modelOptions.models.length >= 2);
+  const conversationRounds = Math.ceil(conversationHistory.length / 2);
 
   useEffect(() => {
     return () => {
@@ -401,6 +411,33 @@ export function AiAssistantPanel({
     };
   }, [initialPrompt, readOnly]);
 
+  const onExternalPromptConsumedRef = useRef(onExternalPromptConsumed);
+  onExternalPromptConsumedRef.current = onExternalPromptConsumed;
+
+  useEffect(() => {
+    const nextPrompt = externalPrompt?.prompt.trim();
+
+    if (!externalPrompt || !nextPrompt || readOnly || lastExternalPromptIdRef.current === externalPrompt.id) {
+      return;
+    }
+
+    const targetId = externalPrompt.id;
+    const timer = window.setTimeout(() => {
+      if (lastExternalPromptIdRef.current === targetId) {
+        return;
+      }
+
+      lastExternalPromptIdRef.current = targetId;
+      setPrompt(nextPrompt);
+      void requestChangesRef.current(nextPrompt);
+      onExternalPromptConsumedRef.current?.();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [externalPrompt, readOnly]);
+
   async function requestChanges(
     nextPrompt = prompt,
     options: {
@@ -427,7 +464,13 @@ export function AiAssistantPanel({
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ prompt: nextPrompt, currentDocument: survey, modelSelection, stream: true }),
+        body: JSON.stringify({
+          prompt: nextPrompt,
+          currentDocument: survey,
+          modelSelection,
+          stream: true,
+          ...(conversationHistory.length > 0 ? { history: conversationHistory } : {})
+        }),
         signal: abortController.signal
       });
 
@@ -446,6 +489,14 @@ export function AiAssistantPanel({
         onRestart: () => setLiveOperations([])
       });
       setNotice(payload.notice ?? null);
+      const trimmedPrompt = nextPrompt.trim();
+      if (trimmedPrompt && payload.summary.trim()) {
+        setConversationHistory((current) => [
+          ...current,
+          { role: 'user' as const, content: trimmedPrompt },
+          { role: 'assistant' as const, content: payload.summary.trim() }
+        ].slice(-MAX_CONVERSATION_TURNS));
+      }
       if (survey.blocks.length === 0) {
         applyChangeSet(payload);
       } else {
@@ -517,6 +568,23 @@ export function AiAssistantPanel({
         </div>
       </div>
 
+
+      {conversationHistory.length > 0 ? (
+        <div
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1d4ed8]"
+          data-testid="ai-conversation-context"
+        >
+          <span>本轮对话上下文（{conversationRounds} 轮）</span>
+          <button
+            className="font-[600] text-[#1d4ed8] underline-offset-2 hover:underline disabled:opacity-50"
+            disabled={interactionDisabled}
+            onClick={() => setConversationHistory([])}
+            type="button"
+          >
+            清空上下文
+          </button>
+        </div>
+      ) : null}
 
       <label className="ui-field">
         <span className="ui-field-label">AI 指令</span>

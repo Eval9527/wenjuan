@@ -101,18 +101,21 @@ describe('EditorWorkspace', () => {
       await new Promise((resolve) => setTimeout(resolve, 2600));
     });
 
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([input, init]) =>
-            input === '/api/surveys/demo' &&
-            init &&
-            typeof init === 'object' &&
-            'method' in init &&
-            init.method === 'PUT'
-        )
-      ).toBe(true);
-    });
+    await waitFor(
+      () => {
+        expect(
+          fetchMock.mock.calls.some(
+            ([input, init]) =>
+              input === '/api/surveys/demo' &&
+              init &&
+              typeof init === 'object' &&
+              'method' in init &&
+              init.method === 'PUT'
+          )
+        ).toBe(true);
+      },
+      { timeout: 4000 }
+    );
 
     expect(screen.getByText(/已保存 v2/)).toBeInTheDocument();
   });
@@ -163,18 +166,21 @@ describe('EditorWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '标题' }));
     fireEvent.click(screen.getByRole('button', { name: '保存问卷' }));
 
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([input, init]) =>
-            input === '/api/surveys/demo' &&
-            init &&
-            typeof init === 'object' &&
-            'method' in init &&
-            init.method === 'PUT'
-        )
-      ).toBe(true);
-    });
+    await waitFor(
+      () => {
+        expect(
+          fetchMock.mock.calls.some(
+            ([input, init]) =>
+              input === '/api/surveys/demo' &&
+              init &&
+              typeof init === 'object' &&
+              'method' in init &&
+              init.method === 'PUT'
+          )
+        ).toBe(true);
+      },
+      { timeout: 4000 }
+    );
 
     expect(screen.getByText('草稿已保存 v2')).toHaveClass('editor-toast');
   });

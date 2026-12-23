@@ -25,14 +25,13 @@ Wenjuan 是一个 AI-assisted / vibe coding 方式完成的公开 demo，目标�
 
 ### 功能亮点
 
-- **低代码拖拽搭建**：通过题型面板、问卷画布和属性面板组合问卷，支持拖拽排序与即时预览。
-- **AI 生成问卷**：从首页输入需求，进入编辑器后由 AI 助手生成问卷内容。
-- **安全的 AI 变更流**：核心路径保持 `prompt -> changeset -> preview -> apply`，避免静默覆盖问卷。
-- **可视化编辑器**：编辑画布尽量贴近最终填写效果，题目配置与编辑操作集中在工具栏和属性面板。
-- **自动保存 + 手动保存**：编辑时自动保存，同时提供显式保存按钮和 toast 反馈。
-- **发布填写页**：发布页读取 published snapshot，草稿修改不会影响已发布问卷。
-- **答卷数据分析**：按题目展示答卷内容、选择比例和最近提交记录。
-- **SQL-only 持久化**：通过通用 Postgres-compatible `DATABASE_URL` 连接数据库。
+- **统一操作层与单源题型架构**：所有手动编辑与 AI 修改走同一套 `Operation Layer`，内置 8 种块类型（标题、段落、单行填写、多行文本、单选、多选、下拉单选、星级评分），一份定义同时驱动组件库、AI Tool Schema、填写校验与数据统计。
+- **可控的流式 AI 编辑流**：核心路径保持 `prompt -> streamed tool calls -> changeset -> preview -> apply`，支持弹窗内逐条勾选/取消修改与依赖拦截，支持多轮对话微调与单题 AI 快捷优化（润色文案、补全选项）。
+- **可量化的 AI 编辑 Eval 基准**：内置 36 例自动化编辑回归测试集（覆盖字段修改、新增、删除、排序、问卷设置、克制处理、组合指令与从零生成），GLM-4-Flash-250414 工具调用模式从 25/30（83%）优化至 **36/36（100%，每例运行 2 次全部通过，P50 延迟 1.3s）**。
+- **高效可视化编辑器**：支持拖拽排序、大纲视图、撤销/重做与键盘快捷键（`Cmd/Ctrl+Z/Y/S`、`Delete`）、选项删改排、问卷级配置、自动保存与桌面/移动双画布预览。
+- **完整发布与投放闭环**：发布冻结 snapshot 快照，支持停止/恢复收集、删除问卷、一键复制链接与零依赖前端 SVG 二维码下载。
+- **答卷统计、CSV 导出与 AI 洞察**：按题型展示选项占比、星级均分与分布、单份完整答卷明细，支持带 UTF-8 BOM 的 CSV 导出，以及一键流式生成结构化 **AI 调研洞察**（核心结论、开放题主题聚类与行动建议）。
+- **SQL-only 持久化**：通过通用 Postgres-compatible `DATABASE_URL` 自动建表与幂等迁移。
 
 ### 技术栈
 
@@ -131,14 +130,13 @@ Wenjuan is an AI-assisted / vibe coding public demo. It explores how AI generati
 
 ### Highlights
 
-- **Low-code drag-and-drop editing**: Compose surveys with a block palette, canvas, inspector, drag sorting, and live preview.
-- **AI survey generation**: Start from a homepage prompt and continue generation inside the editor.
-- **Safe AI change flow**: AI changes follow `prompt -> changeset -> preview -> apply` instead of silently mutating data.
-- **Visual editor**: The canvas stays close to the final fill experience, while editing controls live in the toolbar and inspector.
-- **Autosave + manual save**: Drafts autosave, while users also get an explicit save button and toast feedback.
-- **Published snapshot delivery**: Public fill pages read the published snapshot, not the latest draft.
-- **Response analytics**: Question-level statistics, choice percentages, and recent submissions.
-- **SQL-only persistence**: Uses a generic Postgres-compatible `DATABASE_URL`.
+- **Operation Layer & Single-Source Block Registry**: Manual edits and AI tool calls share one operation layer across 8 block types (`title`, `paragraph`, `input`, `textarea`, `singleChoice`, `multiChoice`, `select`, `rating`), driving the palette, AI tools, validation, and analytics from one definition.
+- **Streamed, Reviewable AI Editing**: Follows `prompt -> streamed tool calls -> changeset -> preview -> apply` with per-operation selective approval, multi-turn refinement history, and per-block quick AI actions (polish copy, expand options).
+- **Measurable AI Editing Eval Suite**: Includes a 36-case regression benchmark covering edits, additions, removals, reordering, survey settings, restraint, combos, and zero-to-one generation—bringing `GLM-4-Flash-250414` tool calling from 25/30 (83%) to **36/36 (100% across 2 runs per case, 1.3s median latency)**.
+- **Visual Builder UX**: Drag-and-drop sorting, outline view, undo/redo, keyboard shortcuts (`Cmd/Ctrl+Z/Y/S`, `Delete`), option reorder/delete, autosave, and desktop/mobile canvas preview.
+- **Publishing & Lifecycle Control**: Frozen published snapshots, pause/resume collection, survey deletion, share link copy, and zero-dependency SVG QR code download.
+- **Analytics, CSV Export & AI Insights**: Question-level stats (choice breakdown, rating averages/distributions), individual response inspection, UTF-8 BOM CSV export, and one-click **AI Response Insights** (headline, key findings, open-text themes, recommendations).
+- **SQL-only Persistence**: Works with any Postgres-compatible `DATABASE_URL` with idempotent schema initialization.
 
 ### Tech Stack
 

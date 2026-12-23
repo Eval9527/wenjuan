@@ -1,20 +1,28 @@
 import { z } from 'zod';
 import { buildChangeSetFromTarget } from './change-set';
-import { aiDraftChangeSetSchema, type AiDraftChangeSet } from './types';
+import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet } from './types';
 import { getAiModelCandidates, type AiModelCandidate } from './model-config';
 import {
+  blockDefinitions,
+  blockTypes,
+  DEFAULT_MAX_RATING,
+  isQuestionBlock,
+  MAX_RATING_STARS,
+  MIN_RATING_STARS
+} from '@/features/block-library/definitions';
+import {
+  maxRatingSchema,
   surveyDocumentSchema,
   type ChoiceOption,
-  type MultiChoiceBlock,
-  type SingleChoiceBlock,
   type SurveyBlock,
+  type SurveyBlockType,
   type SurveyDocument
 } from '@/features/survey-schema/schema';
 
 const blockDraftSchema = z.object({
   id: z.string().optional(),
   existingId: z.string().optional(),
-  type: z.enum(['title', 'paragraph', 'input', 'singleChoice', 'multiChoice']),
+  type: z.enum(blockTypes as [SurveyBlockType, ...SurveyBlockType[]]),
   label: z.string().optional(),
   content: z.string().optional(),
   level: z.union([z.literal(1), z.literal(2), z.literal(3), z.string()]).optional(),
@@ -22,6 +30,7 @@ const blockDraftSchema = z.object({
   description: z.string().optional(),
   required: z.boolean().optional(),
   placeholder: z.string().optional(),
+  maxRating: maxRatingSchema.optional(),
   options: z.array(z.union([
     z.string(),
     z.object({ id: z.string().optional(), text: z.string().optional(), label: z.string().optional() })
@@ -93,7 +102,7 @@ const aiSurveyDraftJsonSchema = {
           existingId: { type: 'string' },
           type: {
             type: 'string',
-            enum: ['title', 'paragraph', 'input', 'singleChoice', 'multiChoice']
+            enum: blockTypes
           },
           label: { type: 'string' },
           content: { type: 'string' },
@@ -110,6 +119,7 @@ const aiSurveyDraftJsonSchema = {
           description: { type: 'string' },
           required: { type: 'boolean' },
           placeholder: { type: 'string' },
+          maxRating: { type: 'integer', minimum: MIN_RATING_STARS, maximum: MAX_RATING_STARS },
           options: {
             type: 'array',
             items: {
@@ -210,8 +220,10 @@ function buildSystemPrompt() {
     '只输出 JSON，不要输出 Markdown、解释、寒暄或额外文本。',
     'JSON 结构必须是：',
     '{"summary":"一句中文总结","title":"问卷标题","description":"可选问卷说明","submitLabel":"提交按钮文案","blocks":[...]}',
-    'blocks 只允许以下 type：title、paragraph、input、singleChoice、multiChoice。',
-    'title 使用 label 和 level(1/2/3)，默认 align 为 center；paragraph 使用 content，input 使用 label/placeholder/required，选择题使用 label/options。',
+    `blocks 只允许以下 type：${blockTypes.map((type) => `${type}（${blockDefinitions[type].ai.description}）`).join('、')}。`,
+    'title 使用 label 和 level(1/2/3)，默认 align 为 center；paragraph 使用 content。所有问题使用 label，可设 description 和 required。',
+    'input 是单行填写，textarea 是多行文本。singleChoice、multiChoice、select 必须提供 options。input、textarea、select 可以设置 placeholder。',
+    `rating 使用 maxRating 表示满分，取 ${MIN_RATING_STARS} 到 ${MAX_RATING_STARS} 的整数，默认 ${DEFAULT_MAX_RATING}。`,
     'options 可以是字符串数组，也可以是 {"text":"选项文案"} 数组。',
     '如果修改已有题目，尽量保留已有题目的 id 或放在 existingId 中；新增题目可以不写 id。',
     '不要直接删除问卷 id、settings 或 meta；系统会在服务端补齐这些字段。',
@@ -225,7 +237,7 @@ function buildUserPrompt(prompt: string, currentDocument: SurveyDocument) {
     currentDocument,
     constraints: {
       flow: 'AI 结果必须先成为 changeset preview，用户点击应用后才会写入编辑器。',
-      allowedBlockTypes: ['title', 'paragraph', 'input', 'singleChoice', 'multiChoice'],
+      allowedBlockTypes: blockTypes,
       uiLanguage: 'zh-CN'
     }
   }, null, 2);
@@ -253,7 +265,18 @@ function normalizeCompletionContent(content: unknown) {
   return '';
 }
 
-function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: SurveyDocument) {
+export function recentConversation(history: AiConversationTurn[] = []) {
+  return history.slice(-8).map(({ role, content }) => ({ role, content: content.slice(0, 1000) }));
+}
+
+export function googleConversation(history?: AiConversationTurn[]) {
+  return recentConversation(history).map(({ role, content }) => ({
+    role: role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: content }]
+  }));
+}
+
+function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: SurveyDocument, history?: AiConversationTurn[]) {
   if (config.api === 'google-generate-content') {
     return {
       url: `${config.baseUrl}/models/${encodeURIComponent(config.model)}:generateContent`,
@@ -269,6 +292,7 @@ function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: 
             parts: [{ text: buildSystemPrompt() }]
           },
           contents: [
+            ...googleConversation(history),
             {
               role: 'user',
               parts: [{ text: buildUserPrompt(prompt, currentDocument) }]
@@ -303,6 +327,7 @@ function buildAiRequest(config: LocalAiConfig, prompt: string, currentDocument: 
         temperature: 0.2,
         messages: [
           { role: 'system', content: buildSystemPrompt() },
+          ...recentConversation(history),
           { role: 'user', content: buildUserPrompt(prompt, currentDocument) }
         ]
       })
@@ -355,12 +380,14 @@ function parseJsonFromCompletion(content: string) {
 
 async function fetchLocalAiDraft({
   prompt,
+  history,
   currentDocument,
   config,
   fetchImpl = fetch,
   signal
 }: {
   prompt: string;
+  history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   config: LocalAiConfig;
   fetchImpl?: typeof fetch;
@@ -376,7 +403,7 @@ async function fetchLocalAiDraft({
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
-    const request = buildAiRequest(config, prompt, currentDocument);
+    const request = buildAiRequest(config, prompt, currentDocument, history);
     const response = await fetchImpl(request.url, {
       ...request.init,
       signal: controller.signal
@@ -454,12 +481,9 @@ function normalizeOptions(
   const usedIds = new Set<string>();
   const normalized = (draftOptions ?? [])
     .map((option) => {
-      if (typeof option === 'string') {
-        return { id: createId('option'), text: option.trim() };
-      }
-
-      const text = nonEmptyString(option.text ?? option.label, '选项');
-      const candidateId = option.id;
+      const text = typeof option === 'string' ? option.trim() : nonEmptyString(option.text ?? option.label, '选项');
+      const explicitId = typeof option === 'string' ? undefined : option.id;
+      const candidateId = explicitId ?? fallbackOptions?.find((item) => item.text === text && !usedIds.has(item.id))?.id;
       const id = candidateId && !usedIds.has(candidateId) ? candidateId : createId('option');
       usedIds.add(id);
       return { id, text };
@@ -480,7 +504,7 @@ function normalizeOptions(
   ];
 }
 
-function normalizeBlock(draft: BlockDraft, currentBlocksById: Map<string, SurveyBlock>, usedIds: Set<string>) {
+function normalizeBlock(draft: BlockDraft, currentBlocksById: Map<string, SurveyBlock>, usedIds: Set<string>): SurveyBlock {
   const currentIds = new Set(currentBlocksById.keys());
   const id = pickStableBlockId(draft, currentIds, usedIds);
   const previousBlock = currentBlocksById.get(id);
@@ -502,29 +526,41 @@ function normalizeBlock(draft: BlockDraft, currentBlocksById: Map<string, Survey
         content: nonEmptyString(draft.content ?? draft.label, previousBlock?.type === 'paragraph' ? previousBlock.content : '这是一段说明文字'),
         ...(align ? { align } : {})
       };
+  }
+
+  const previous = previousBlock && isQuestionBlock(previousBlock) ? previousBlock : undefined;
+  const definition = blockDefinitions[draft.type];
+  const description = optionalNonEmptyString(draft.description ?? previous?.description);
+  const required = draft.required ?? previous?.required;
+  const placeholder = optionalNonEmptyString(
+    draft.placeholder ?? (previous && 'placeholder' in previous ? previous.placeholder : undefined)
+  );
+  const question = {
+    id,
+    label: nonEmptyString(draft.label, previous?.label ?? definition.questionName),
+    ...(description ? { description } : {}),
+    ...(required !== undefined ? { required } : {}),
+    ...(definition.ai.fields.includes('placeholder') && placeholder ? { placeholder } : {})
+  };
+
+  switch (draft.type) {
     case 'input':
+    case 'textarea':
+      return { ...question, type: draft.type };
+    case 'rating':
       return {
-        id,
-        type: 'input' as const,
-        label: nonEmptyString(draft.label, previousBlock?.type === 'input' ? previousBlock.label : '填写题'),
-        ...(optionalNonEmptyString(draft.description) ? { description: optionalNonEmptyString(draft.description) } : previousBlock?.type === 'input' && previousBlock.description ? { description: previousBlock.description } : {}),
-        ...(typeof draft.required === 'boolean' ? { required: draft.required } : previousBlock?.type === 'input' && typeof previousBlock.required === 'boolean' ? { required: previousBlock.required } : {}),
-        ...(optionalNonEmptyString(draft.placeholder) ? { placeholder: optionalNonEmptyString(draft.placeholder) } : previousBlock?.type === 'input' && previousBlock.placeholder ? { placeholder: previousBlock.placeholder } : {})
+        ...question,
+        type: draft.type,
+        maxRating: draft.maxRating ?? (previous?.type === 'rating' ? previous.maxRating : undefined) ?? DEFAULT_MAX_RATING
       };
     case 'singleChoice':
-    case 'multiChoice': {
-      const previousChoiceBlock = previousBlock?.type === 'singleChoice' || previousBlock?.type === 'multiChoice' ? previousBlock : undefined;
-      const choiceBlock = {
-        id,
+    case 'multiChoice':
+    case 'select':
+      return {
+        ...question,
         type: draft.type,
-        label: nonEmptyString(draft.label, previousChoiceBlock?.label ?? (draft.type === 'singleChoice' ? '单选题' : '多选题')),
-        ...(optionalNonEmptyString(draft.description) ? { description: optionalNonEmptyString(draft.description) } : previousChoiceBlock?.description ? { description: previousChoiceBlock.description } : {}),
-        ...(typeof draft.required === 'boolean' ? { required: draft.required } : typeof previousChoiceBlock?.required === 'boolean' ? { required: previousChoiceBlock.required } : {}),
-        options: normalizeOptions(draft.options, previousChoiceBlock?.options)
+        options: normalizeOptions(draft.options, previous && 'options' in previous ? previous.options : undefined)
       };
-
-      return choiceBlock as SingleChoiceBlock | MultiChoiceBlock;
-    }
     default:
       throw new LocalAiError(`不支持的题目类型：${draft.type satisfies never}`);
   }
@@ -593,6 +629,7 @@ function buildChangeSetFromDraft(prompt: string, currentDocument: SurveyDocument
 
 export async function buildLocalAiChangeSet({
   prompt,
+  history,
   currentDocument,
   env = process.env,
   candidate,
@@ -601,6 +638,7 @@ export async function buildLocalAiChangeSet({
   signal
 }: {
   prompt: string;
+  history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   env?: NodeJS.ProcessEnv;
   candidate?: AiModelCandidate;
@@ -634,7 +672,7 @@ export async function buildLocalAiChangeSet({
   });
 
   try {
-    const draft = await fetchLocalAiDraft({ prompt, currentDocument, config, fetchImpl, signal });
+    const draft = await fetchLocalAiDraft({ prompt, history, currentDocument, config, fetchImpl, signal });
     const changeSet = buildChangeSetFromDraft(prompt, currentDocument, draft);
     logAiDebug(config, {
       event: 'success',

@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LocalAiError } from '@/features/ai-assistant/local-ai';
+import { buildLocalAiChangeSet, LocalAiError } from '@/features/ai-assistant/local-ai';
 import type { AiModelCandidate } from '@/features/ai-assistant/model-config';
 import { buildToolChangeSet, type AiProgressEvent } from '@/features/ai-assistant/tool-session';
 import { streamToolCalls } from '@/features/ai-assistant/tool-stream';
+import type { AiConversationTurn } from '@/features/ai-assistant/types';
+import { blockTypes } from '@/features/block-library/definitions';
 import { applyOperations } from '@/features/editor-core/operations';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 
@@ -84,6 +86,7 @@ describe('streamToolCalls', () => {
     expect(init.headers['X-goog-api-key']).toBe('test-key');
     expect(body.tools[0].functionDeclarations).toHaveLength(5);
     expect(body.toolConfig.functionCallingConfig.mode).toBe('ANY');
+    expect(body.contents).toEqual([{ role: 'user', parts: [{ text: expect.stringContaining('生成') }] }]);
   });
 
   it('assembles OpenAI-compatible tool calls whose arguments arrive in fragments', async () => {
@@ -109,6 +112,7 @@ describe('streamToolCalls', () => {
     expect(url).toBe('https://ai.example/v1/chat/completions');
     expect(init.headers.Authorization).toBe('Bearer test-key');
     expect(body).toMatchObject({ stream: true, model: 'test-model' });
+    expect(body.messages.map((message: AiConversationTurn) => message.role)).toEqual(['system', 'user']);
     expect(body.tools[0]).toMatchObject({ type: 'function', function: { name: 'update_block' } });
   });
 
@@ -127,6 +131,100 @@ describe('streamToolCalls', () => {
     await expect(
       collect({ candidate: candidate('openai-completions'), prompt: 'x', currentDocument: document, timeoutMs: 20, fetchImpl: hanging as unknown as typeof fetch })
     ).rejects.toMatchObject({ code: 'timeout' });
+  });
+});
+
+describe('conversation context', () => {
+  it.each([
+    ['openai-completions', 'tools'],
+    ['google-generate-content', 'tools'],
+    ['openai-completions', 'draft'],
+    ['google-generate-content', 'draft']
+  ] as const)('sends only the last eight bounded messages to %s via %s', async (api, mode) => {
+    const history: AiConversationTurn[] = Array.from({ length: 10 }, (_, index) => ({
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      content: index === 9 ? '文'.repeat(1200) : `消息 ${index}`
+    }));
+    const google = api === 'google-generate-content';
+    const draft = JSON.stringify({ blocks: [{ type: 'rating', label: '体验' }] });
+    const call = { name: 'add_block', args: { type: 'rating', label: '体验' } };
+    const toolEvent = google
+      ? { candidates: [{ content: { parts: [{ functionCall: call }] } }] }
+      : { choices: [{ delta: { tool_calls: [{ function: { name: call.name, arguments: JSON.stringify(call.args) } }] } }] };
+    const draftResponse = google
+      ? { candidates: [{ content: { parts: [{ text: draft }] } }] }
+      : { choices: [{ message: { content: draft } }] };
+    const fetchImpl = vi.fn().mockResolvedValue(mode === 'tools' ? sseResponse([toolEvent]) : Response.json(draftResponse));
+    const input = { prompt: '再加一道评分题', history, currentDocument: document, candidate: candidate(api), timeoutMs: 1000, fetchImpl };
+    const result = mode === 'tools' ? await buildToolChangeSet(input) : await buildLocalAiChangeSet(input);
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(result?.nextDocument.blocks).toMatchObject([{ type: 'rating', maxRating: 5 }]);
+    const recent = history.slice(2);
+    recent[7] = { role: 'assistant', content: '文'.repeat(1000) };
+    expect(history[9].content).toHaveLength(1200);
+    if (google) {
+      expect(body.contents).toEqual([
+        ...recent.map(({ role, content }) => ({ role: role === 'user' ? 'user' : 'model', parts: [{ text: content }] })),
+        { role: 'user', parts: [{ text: expect.stringContaining(input.prompt) }] }
+      ]);
+      if (mode === 'draft') {
+        expect(body.generationConfig.responseJsonSchema.properties.blocks.items.properties).toMatchObject({
+          type: { enum: blockTypes },
+          maxRating: { type: 'integer', minimum: 3, maximum: 10 }
+        });
+      }
+    } else {
+      expect(body.messages).toEqual([
+        { role: 'system', content: expect.any(String) },
+        ...recent,
+        { role: 'user', content: expect.stringContaining(input.prompt) }
+      ]);
+    }
+  });
+});
+
+describe('whole-draft question types', () => {
+  it('keeps existing fields and option ids, updates scores and creates new question types', async () => {
+    const currentDocument = {
+      ...document,
+      blocks: [
+        { id: 'score', type: 'rating' as const, label: '评分', maxRating: 7, required: true },
+        { id: 'comment', type: 'textarea' as const, label: '建议', placeholder: '具体建议' },
+        { id: 'city', type: 'select' as const, label: '城市', options: [{ id: 'sh', text: '上海' }], placeholder: '请选择城市' }
+      ]
+    };
+    const blocks = [
+      { type: 'rating', existingId: 'score', maxRating: 10 },
+      { type: 'textarea', id: 'comment', required: true },
+      { type: 'select', id: 'city', options: ['北京', '上海'] },
+      { type: 'textarea', label: '反馈', description: '请详细说明', placeholder: '反馈内容' },
+      { type: 'select', label: '场次', options: ['上午', '下午'] },
+      { type: 'rating', label: '推荐度', maxRating: 3 }
+    ];
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ blocks }) } }] }));
+    const changeSet = await buildLocalAiChangeSet({
+      prompt: '调整反馈问卷', currentDocument, candidate: candidate('openai-completions'), fetchImpl
+    });
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body.messages).toHaveLength(2);
+    expect(JSON.parse(body.messages[1].content).constraints.allowedBlockTypes).toEqual(blockTypes);
+    expect(changeSet?.nextDocument.blocks).toMatchObject([
+      { ...currentDocument.blocks[0], maxRating: 10 },
+      { ...currentDocument.blocks[1], required: true },
+      { ...currentDocument.blocks[2], options: [{ text: '北京' }, { id: 'sh', text: '上海' }] },
+      blocks[3],
+      { type: 'select', label: '场次', options: [{ text: '上午' }, { text: '下午' }] },
+      blocks[5]
+    ]);
+    expect(changeSet?.operations).toContainEqual({ type: 'updateBlock', blockId: 'score', changes: { maxRating: 10 } });
+  });
+
+  it.each([2, 5.5, 11])('rejects invalid draft rating limit %s', async (maxRating) => {
+    const content = JSON.stringify({ blocks: [{ type: 'rating', label: '评分', maxRating }] });
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content } }] }));
+    await expect(buildLocalAiChangeSet({
+      prompt: '加评分', currentDocument: document, candidate: candidate('openai-completions'), fetchImpl
+    })).rejects.toMatchObject({ code: 'invalid-response' });
   });
 });
 

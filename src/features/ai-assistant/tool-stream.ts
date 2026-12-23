@@ -1,18 +1,20 @@
-import { LocalAiError } from './local-ai';
+import { googleConversation, LocalAiError, recentConversation } from './local-ai';
 import type { AiModelCandidate } from './model-config';
+import type { AiConversationTurn } from './types';
 import { buildToolSystemPrompt, buildToolUserPrompt, surveyToolDefinitions, type ToolCall } from './tools';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
 type StreamInput = {
   candidate: AiModelCandidate;
   prompt: string;
+  history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   timeoutMs: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
 };
 
-function buildRequest({ candidate, prompt, currentDocument }: StreamInput) {
+function buildRequest({ candidate, prompt, currentDocument, history }: StreamInput) {
   const system = buildToolSystemPrompt();
   const user = buildToolUserPrompt(prompt, currentDocument);
 
@@ -22,7 +24,7 @@ function buildRequest({ candidate, prompt, currentDocument }: StreamInput) {
       headers: { ...candidate.headers, 'Content-Type': 'application/json', 'X-goog-api-key': candidate.apiKey },
       body: {
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: user }] }],
+        contents: [...googleConversation(history), { role: 'user', parts: [{ text: user }] }],
         tools: [{ functionDeclarations: surveyToolDefinitions }],
         toolConfig: { functionCallingConfig: { mode: 'ANY' } },
         generationConfig: { temperature: 0.2, maxOutputTokens: 8_192, thinkingConfig: { thinkingLevel: 'minimal' } }
@@ -39,6 +41,7 @@ function buildRequest({ candidate, prompt, currentDocument }: StreamInput) {
       temperature: 0.2,
       messages: [
         { role: 'system', content: system },
+        ...recentConversation(history),
         { role: 'user', content: user }
       ],
       tools: surveyToolDefinitions.map((definition) => ({ type: 'function', function: definition })),

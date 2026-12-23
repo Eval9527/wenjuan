@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { POST } from '@/app/api/ai/changes/route';
 import { setAiModelCatalogForTests } from '@/features/ai-assistant/model-config';
+import { blockTypes } from '@/features/block-library/definitions';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 import type { AiModelCatalog } from '@/features/ai-assistant/model-catalog';
 
@@ -288,7 +289,7 @@ describe('POST /api/ai/changes', () => {
               required: ['type'],
               properties: {
                 type: {
-                  enum: ['title', 'paragraph', 'input', 'singleChoice', 'multiChoice']
+                  enum: [...blockTypes]
                 },
                 options: {
                   type: 'array'

@@ -20,5 +20,11 @@ export const aiDraftChangeSetSchema = z.object({
   rejectedCount: z.number().int().nonnegative().optional()
 });
 
+export const aiConversationTurnSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().min(1)
+});
+
+export type AiConversationTurn = z.infer<typeof aiConversationTurnSchema>;
 export type ChangeOperation = z.infer<typeof changeOperationSchema>;
 export type AiDraftChangeSet = z.infer<typeof aiDraftChangeSetSchema>;

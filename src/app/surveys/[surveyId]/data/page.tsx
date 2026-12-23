@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { SurveyAiInsightsPanel } from '@/components/surveys/SurveyAiInsightsPanel';
 import { SurveyDataToolbar, SurveyRecentResponsesTable } from '@/components/surveys/SurveyDataActions';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { blockDefinitions } from '@/features/block-library/definitions';
@@ -266,6 +267,8 @@ export default async function SurveyDataPage({
           </div>
         </div>
       </header>
+
+      <SurveyAiInsightsPanel responseCount={analytics.responseCount} surveyId={surveyId} />
 
       {analytics.questions.length ? (
         <div className="grid gap-4">

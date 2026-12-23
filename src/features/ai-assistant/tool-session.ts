@@ -3,7 +3,7 @@ import { LocalAiError } from './local-ai';
 import type { AiModelCandidate } from './model-config';
 import { streamToolCalls } from './tool-stream';
 import { createToolCallInterpreter } from './tools';
-import { aiDraftChangeSetSchema, type AiDraftChangeSet } from './types';
+import { aiDraftChangeSetSchema, type AiConversationTurn, type AiDraftChangeSet } from './types';
 import type { SurveyOperation } from '@/features/editor-core/operations';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -15,6 +15,7 @@ export type AiProgressEvent =
 // operation as soon as it arrives, and the finished batch becomes the change set.
 export async function buildToolChangeSet({
   prompt,
+  history,
   currentDocument,
   candidate,
   timeoutMs,
@@ -23,6 +24,7 @@ export async function buildToolChangeSet({
   onEvent
 }: {
   prompt: string;
+  history?: AiConversationTurn[];
   currentDocument: SurveyDocument;
   candidate: AiModelCandidate;
   timeoutMs: number;
@@ -33,7 +35,7 @@ export async function buildToolChangeSet({
   const interpreter = createToolCallInterpreter(currentDocument);
   let rejectedCount = 0;
 
-  for await (const call of streamToolCalls({ candidate, prompt, currentDocument, timeoutMs, fetchImpl, signal })) {
+  for await (const call of streamToolCalls({ candidate, prompt, history, currentDocument, timeoutMs, fetchImpl, signal })) {
     const result = interpreter.interpret(call);
 
     if (result.ok) {

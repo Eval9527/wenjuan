@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createToolCallInterpreter, surveyToolDefinitions } from '@/features/ai-assistant/tools';
+import { buildToolUserPrompt, createToolCallInterpreter, surveyToolDefinitions } from '@/features/ai-assistant/tools';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -21,6 +21,26 @@ function baseDocument(): SurveyDocument {
     ]
   };
 }
+
+describe('document-aware editing hints', () => {
+  it('uses actual block ids for anchors and only recommends a single swap for adjacent blocks', () => {
+    const hints = (instruction: string) => JSON.parse(buildToolUserPrompt(instruction, baseDocument())).hints;
+    expect(hints('把最后一题移到标题后面，删除说明段落（如果有）')).toEqual([
+      expect.stringContaining('afterBlockId=title-1'),
+      expect.stringContaining('blockId=session'),
+      expect.stringContaining('没有任何说明段落')
+    ]);
+    expect(hints('交换参与场次和姓名')).toEqual([expect.stringContaining('blockId=name，afterBlockId=session')]);
+    expect(hints('交换活动报名表和参与场次')).toBeUndefined();
+  });
+
+  it('distinguishes appending an option from adding a new question after a choice block', () => {
+    const edit = JSON.parse(buildToolUserPrompt('给参与场次增加一个选项“晚场”', baseDocument()));
+    const add = JSON.parse(buildToolUserPrompt('在参与场次之后加一道单选题，选项是有、无', baseDocument()));
+    expect(edit.hints).toEqual([expect.stringContaining('blockId=session')]);
+    expect(add.hints).toBeUndefined();
+  });
+});
 
 describe('tool call interpreter', () => {
   it('turns a batch of tool calls into operations on a working document', () => {
@@ -69,6 +89,20 @@ describe('tool call interpreter', () => {
     const block = interpreter.document.blocks[2];
     expect(block.type === 'singleChoice' && block.options.map((option) => option.text)).toEqual(['下午场', '晚场', '上午场']);
     expect(block.type === 'singleChoice' && [block.options[0].id, block.options[2].id]).toEqual(['o2', 'o1']);
+  });
+
+  it('resolves an explicit neighbour even when the model repeats its field name as position', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+    expect(interpreter.interpret({
+      name: 'add_block',
+      args: { type: 'rating', label: '评分', position: 'beforeBlockId', beforeBlockId: 'session' }
+    }).ok).toBe(true);
+    expect(interpreter.document.blocks[2]).toMatchObject({ type: 'rating', label: '评分' });
+    expect(interpreter.interpret({
+      name: 'move_block',
+      args: { blockId: 'session', position: 'afterBlockId' }
+    }).ok).toBe(false);
+    expect(interpreter.operations).toHaveLength(1);
   });
 
   it.each([

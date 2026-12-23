@@ -63,9 +63,9 @@ const fieldProperties = Object.fromEntries(
 );
 
 const positionProperties = {
-  afterBlockId: { type: 'string', description: '放在这个题目之后，填它的 id。' },
+  afterBlockId: { type: 'string', description: '紧跟指定块，填该块的 id。“标题后面”必须填 type 为 title 的标题块 id。' },
   beforeBlockId: { type: 'string', description: '放在这个题目之前，填它的 id。' },
-  position: { type: 'string', enum: ['start', 'end'], description: '放到问卷最前或最后；不指定任何位置时默认 end。' }
+  position: { type: 'string', enum: ['start', 'end'], description: 'start 放到整份问卷最前面（标题之前），end 放到最后。标题后面用 afterBlockId。默认 end。' }
 } as const;
 
 export const surveyToolDefinitions: ToolDefinition[] = [
@@ -81,7 +81,7 @@ export const surveyToolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'add_block',
-    description: '新增一个原本不存在的题目或展示块。修改已有题目请用 update_block，不要用新增代替。',
+    description: '新增一个题目或展示块。给已有题目增加选项必须用 update_block。',
     parameters: {
       type: 'object',
       properties: {
@@ -95,7 +95,7 @@ export const surveyToolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'move_block',
-    description: '调整一个已有题目的位置。',
+    description: '移动已有块。移到标题后面要用 afterBlockId 指定标题块 id。交换相邻两题只调用一次，把前一题移到后一题之后即可。',
     parameters: {
       type: 'object',
       properties: { blockId: { type: 'string' }, ...positionProperties },
@@ -104,7 +104,7 @@ export const surveyToolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'remove_block',
-    description: '删除一个已有题目。只在用户明确要求删除、并且该题目确实存在时使用。',
+    description: '只删除用户明确指定的已有块。按题型删除前必须核对 type。“删除说明段落”只允许删除 type 为 paragraph 的块，没有 paragraph 就禁止调用，严禁用其他类型顶替。',
     parameters: {
       type: 'object',
       properties: { blockId: { type: 'string' } },
@@ -113,7 +113,7 @@ export const surveyToolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'update_survey',
-    description: '修改问卷级设置：问卷标题、问卷说明、提交按钮文案。它不会改动页面里的标题块。',
+    description: '修改问卷标题、问卷说明或提交按钮文案。若页面顶部大标题也要一起改，必须在同一回复中再调用 update_block 修改已有 title 块的 label。',
     parameters: {
       type: 'object',
       properties: {
@@ -133,17 +133,47 @@ export function buildToolSystemPrompt() {
     '如果指令提到的对象在 currentDocument 中不存在，就跳过那一部分，不要用别的题目代替，也不要为它新增题目；如果整条指令都没有可做的事，就不调用任何工具。',
     'currentDocument.blocks 按页面顺序排列，index 是从 1 开始的序号，“第一题”“最后一题”按它判断。引用已有题目时使用它的 id。',
     `题型：${blockTypes.map((type) => `${type}（${blockDefinitions[type].ai.description}）`).join('、')}。`,
-    '问卷标题（update_survey 的 title）和页面顶部的标题块（type 为 title 的块）是两样东西；用户要求一起改时，两个都要改。',
-    '修改选项时，options 要给出修改后的完整选项列表：增加一个选项 = 原有选项加上新选项。',
+    '按题型删除先核对 type。说明段落只指 paragraph，若不存在则禁止调用 remove_block 删除其他类型的块来顶替。',
+    'position=start 是整份问卷最前面（标题之前），标题后面必须用 afterBlockId 填标题块 id。放在某题之前用 beforeBlockId。',
+    '交换相邻两题只调用一次 move_block，把前一题移到后一题之后，绝对不要对两题各调用一次。',
+    '问卷标题与页面大标题一起改时必须调用两个工具，例如改为“报名”：先 update_survey 改 title 为“报名”，再 update_block 改顶部 title 块的 label 为“报名”。',
+    '修改选项用 update_block，options 必须是完整列表，新增选项要单独成项并保留原选项。',
     '连续新增多个题目并要求相邻时，给前一个新题目设置临时 id，后一个用 afterBlockId 引用它。',
-    '从空白问卷生成时，按这个顺序调用：update_survey 设置问卷标题 → add_block 新增一个 type 为 title 的标题块 → 依次 add_block 新增各个题目。',
+    '从空白问卷生成时，按这个顺序调用：update_survey 设置问卷标题 → add_block 新增一个 type 为 title 的标题块 → 依次 add_block 新增各个题目。标题块不计入题目数量。',
     '文案使用自然、简短、明确的中文。选择题必须给出 options。'
   ].join('\n');
 }
 
 export function buildToolUserPrompt(prompt: string, currentDocument: SurveyDocument) {
+  const blocks = currentDocument.blocks;
+  const title = blocks.find((block) => block.type === 'title');
+  const mentioned = blocks.filter((block) => prompt.includes(getBlockDisplayText(block)));
+  const hints: string[] = [];
+  if (!blocks.length) {
+    hints.push('空白问卷，先设置问卷标题，再新增同名 title 块，然后逐题新增。');
+  }
+  if (title && /标题/.test(prompt)) {
+    hints.push(`顶部标题块 id 为 ${title.id}，紧跟该标题用 afterBlockId=${title.id}。`);
+  }
+  if (blocks.length && /最后一/.test(prompt)) {
+    hints.push(`最后一题的 blockId=${blocks.at(-1)?.id}。`);
+  }
+  if (/段落/.test(prompt) && /删|移除/.test(prompt) && !blocks.some((block) => block.type === 'paragraph')) {
+    hints.push('当前没有任何说明段落，跳过删除段落，只执行其余指令。');
+  }
+  if (/交换|互换|对调/.test(prompt) && mentioned.length === 2) {
+    const [first, second] = mentioned;
+    if (blocks.indexOf(second) === blocks.indexOf(first) + 1) {
+      hints.push(`这两题相邻，交换只需一次 move_block：blockId=${first.id}，afterBlockId=${second.id}。到此交换完成。`);
+    }
+  }
+  const addingOption = /[加增添](?:一个|个)?新?选项|选项(?:列表)?(?:的)?(?:末尾|最后|后面)?(?:增加|加|追加)/.test(prompt);
+  if (addingOption && mentioned.length === 1 && 'options' in mentioned[0]) {
+    hints.push(`编辑已有选项用 update_block，blockId=${mentioned[0].id}。给列表末尾增加选项是追加一个独立元素，例如 ["甲","乙"] 增加“丙”后为 ["甲","乙","丙"]。`);
+  }
   return JSON.stringify({
     instruction: prompt,
+    ...(hints.length ? { hints } : {}),
     currentDocument: {
       title: currentDocument.title,
       ...(currentDocument.description ? { description: currentDocument.description } : {}),
@@ -173,7 +203,7 @@ const fieldsSchema = z.object({
 const positionSchema = z.object({
   afterBlockId: z.string().optional(),
   beforeBlockId: z.string().optional(),
-  position: z.enum(['start', 'end']).optional()
+  position: z.enum(['start', 'end', 'beforeBlockId', 'afterBlockId']).optional()
 });
 
 const toolArgSchemas = {
@@ -292,6 +322,11 @@ export function createToolCallInterpreter(currentDocument: SurveyDocument) {
       return { afterBlockId: index <= 0 ? null : others[index - 1].id };
     }
 
+    // Some providers repeat the anchor field name as position. An actual anchor
+    // above is still required; a bare field name cannot identify a destination.
+    if (args.position === 'beforeBlockId' || args.position === 'afterBlockId') {
+      return '缺少定位题目的 id';
+    }
     return args.position === 'start' ? { afterBlockId: null } : {};
   }
 

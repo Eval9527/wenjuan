@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createEditorStore } from '@/features/editor-core/store';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
@@ -93,10 +93,26 @@ export function EditorShell({
   sampleReadOnly?: boolean;
 }) {
   const storeRef = useRef<ReturnType<typeof createEditorStore> | null>(null);
+  const externalAiPromptSeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<'ai' | 'inspector'>('ai');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [externalAiPrompt, setExternalAiPrompt] = useState<{ id: number; prompt: string } | null>(null);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditorInteractionLocked = isLocked || isAiGenerating;
+
+  const handleQuickAiPrompt = useCallback((prompt: string) => {
+    if (isEditorInteractionLocked) {
+      return;
+    }
+
+    externalAiPromptSeqRef.current += 1;
+    setExternalAiPrompt({ id: externalAiPromptSeqRef.current, prompt });
+    setActiveTab('ai');
+  }, [isEditorInteractionLocked]);
+
+  const handleExternalPromptConsumed = useCallback(() => {
+    setExternalAiPrompt(null);
+  }, []);
 
   useEffect(() => {
     if (initialTemplateKey) {
@@ -202,8 +218,10 @@ export function EditorShell({
     if (activeTab === 'ai') {
       return (
         <AiAssistantPanel
+          externalPrompt={externalAiPrompt}
           initialPrompt={initialAiPrompt}
           isGenerating={isAiGenerating}
+          onExternalPromptConsumed={handleExternalPromptConsumed}
           onGenerationStateChange={setIsAiGenerating}
           readOnly={isLocked}
           readOnlyMessage={
@@ -213,8 +231,18 @@ export function EditorShell({
       );
     }
 
-    return <InspectorPanel readOnly={isEditorInteractionLocked} />;
-  }, [activeTab, initialAiPrompt, isAiGenerating, isEditorInteractionLocked, isLocked, sampleReadOnly]);
+    return <InspectorPanel onQuickAiPrompt={handleQuickAiPrompt} readOnly={isEditorInteractionLocked} />;
+  }, [
+    activeTab,
+    externalAiPrompt,
+    handleExternalPromptConsumed,
+    handleQuickAiPrompt,
+    initialAiPrompt,
+    isAiGenerating,
+    isEditorInteractionLocked,
+    isLocked,
+    sampleReadOnly
+  ]);
 
   useEffect(() => {
     if (isAiGenerating) {
