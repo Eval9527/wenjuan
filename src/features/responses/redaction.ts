@@ -3,16 +3,19 @@ import type { SurveyResponseRecord } from '@/features/persistence/contracts';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
 // Free-text answers are written by anonymous respondents, so they are only shown to
-// the survey owner. Publicly readable sample surveys expose choice answers only.
+// the survey owner. Publicly readable samples expose choices and ratings only.
 export function redactTextAnswers(document: SurveyDocument, responses: SurveyResponseRecord[]) {
-  const choiceBlockIds = new Set(
+  const publicBlockIds = new Set(
     document.blocks
-      .filter((block) => getAnswerKind(block) === 'single' || getAnswerKind(block) === 'multiple')
+      .filter((block) => {
+        const kind = getAnswerKind(block);
+        return kind === 'single' || kind === 'multiple' || kind === 'rating';
+      })
       .map((block) => block.id)
   );
 
   return responses.map((response) => ({
     ...response,
-    answers: Object.fromEntries(Object.entries(response.answers).filter(([blockId]) => choiceBlockIds.has(blockId)))
+    answers: Object.fromEntries(Object.entries(response.answers).filter(([blockId]) => publicBlockIds.has(blockId)))
   }));
 }

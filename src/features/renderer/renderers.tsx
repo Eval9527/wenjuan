@@ -1,9 +1,13 @@
+import { DEFAULT_MAX_RATING } from '@/features/block-library/definitions';
 import type {
   InputBlock,
   MultiChoiceBlock,
   ParagraphBlock,
+  RatingBlock,
+  SelectBlock,
   SingleChoiceBlock,
   SurveyBlock,
+  TextareaBlock,
   TitleBlock
 } from '@/features/survey-schema/schema';
 
@@ -109,11 +113,82 @@ export function InputBlockRenderer({ block, mode }: BlockRendererProps<InputBloc
         name={block.id}
         placeholder={block.placeholder}
         required={Boolean(block.required)}
+        disabled={isEditor}
         readOnly={isEditor}
         tabIndex={isEditor ? -1 : 0}
-        onClick={(e) => isEditor && e.preventDefault()}
       />
     </section>
+  );
+}
+
+export function TextareaBlockRenderer({ block, mode }: BlockRendererProps<TextareaBlock>) {
+  const isEditor = mode === 'editor-preview';
+  return (
+    <section className={blockClass('question')} data-mode={mode}>
+      <QuestionHeader description={block.description} label={block.label} required={block.required} />
+      <textarea
+        aria-label={block.label}
+        className="survey-input-control survey-textarea"
+        name={block.id}
+        placeholder={block.placeholder}
+        rows={4}
+        required={block.required}
+        disabled={isEditor}
+        readOnly={isEditor}
+        tabIndex={isEditor ? -1 : 0}
+      />
+    </section>
+  );
+}
+
+export function SelectBlockRenderer({ block, mode }: BlockRendererProps<SelectBlock>) {
+  const isEditor = mode === 'editor-preview';
+  return (
+    <section className={blockClass('question')} data-mode={mode}>
+      <QuestionHeader description={block.description} label={block.label} required={block.required} />
+      <select
+        aria-label={block.label}
+        className="survey-input-control survey-select"
+        name={block.id}
+        defaultValue=""
+        required={block.required}
+        disabled={isEditor}
+        tabIndex={isEditor ? -1 : 0}
+      >
+        <option value="">{block.placeholder || '请选择'}</option>
+        {block.options.map((option) => (
+          <option key={option.id} value={option.text}>{option.text}</option>
+        ))}
+      </select>
+    </section>
+  );
+}
+
+export function RatingBlockRenderer({ block, mode }: BlockRendererProps<RatingBlock>) {
+  const isEditor = mode === 'editor-preview';
+  const maxRating = block.maxRating ?? DEFAULT_MAX_RATING;
+  return (
+    <fieldset className={blockClass('question') + ' survey-choice-group'} data-mode={mode}>
+      <legend>
+        <QuestionHeader description={block.description} label={block.label} required={block.required} />
+      </legend>
+      <div className="survey-rating">
+        {Array.from({ length: maxRating }, (_, index) => index + 1).map((score) => (
+          <label className="survey-rating-star" key={score}>
+            <input
+              aria-label={`${score} 星`}
+              type="radio"
+              name={block.id}
+              value={score}
+              required={block.required}
+              disabled={isEditor}
+              tabIndex={isEditor ? -1 : undefined}
+            />
+            <span aria-hidden="true">★</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

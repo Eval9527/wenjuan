@@ -120,6 +120,84 @@ export function EditorShell({
     });
   }, []);
 
+  useEffect(() => {
+    if (isEditorInteractionLocked) {
+      return;
+    }
+
+    function isEditableTarget(target: EventTarget | null) {
+      if (!(target instanceof HTMLElement)) {
+        return false;
+      }
+
+      const tagName = target.tagName;
+      if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+        return true;
+      }
+
+      if (target.isContentEditable) {
+        return true;
+      }
+
+      const contentEditableAttr = target.getAttribute('contenteditable');
+      if (contentEditableAttr === 'true' || contentEditableAttr === '' || contentEditableAttr === 'plaintext-only') {
+        return true;
+      }
+
+      return Boolean(target.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'));
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.isComposing) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      const hasPrimaryModifier = event.metaKey || event.ctrlKey;
+
+      if (hasPrimaryModifier && key === 's') {
+        event.preventDefault();
+        onSave?.();
+        return;
+      }
+
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
+      const store = storeRef.current?.getState();
+      if (!store) {
+        return;
+      }
+
+      if (hasPrimaryModifier && key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) {
+          store.redo();
+        } else {
+          store.undo();
+        }
+        return;
+      }
+
+      if (hasPrimaryModifier && key === 'y') {
+        event.preventDefault();
+        store.redo();
+        return;
+      }
+
+      if ((event.key === 'Delete' || event.key === 'Backspace') && store.selectedBlockId) {
+        event.preventDefault();
+        store.removeBlock(store.selectedBlockId);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isEditorInteractionLocked, onSave]);
+
   const activePanel = useMemo(() => {
     if (activeTab === 'ai') {
       return (

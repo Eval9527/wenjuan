@@ -1,5 +1,13 @@
 'use client';
 
+import { arrayMove } from '@dnd-kit/sortable';
+import {
+  blockDefinitions,
+  DEFAULT_MAX_RATING,
+  isQuestionBlock,
+  MAX_RATING_STARS,
+  MIN_RATING_STARS
+} from '@/features/block-library/definitions';
 import type { ChoiceOption, SurveyBlock, TitleBlock } from '@/features/survey-schema/schema';
 import { useEditorStore } from './editor-store-context';
 
@@ -18,28 +26,18 @@ function Field({
   );
 }
 
-function getBlockTypeLabel(type: SurveyBlock['type']) {
-  switch (type) {
-    case 'title':
-      return '标题';
-    case 'paragraph':
-      return '段落';
-    case 'input':
-      return '填写框';
-    case 'singleChoice':
-      return '单选题';
-    case 'multiChoice':
-      return '多选题';
-    default:
-      return type;
-  }
-}
+const ratingLimits = Array.from(
+  { length: MAX_RATING_STARS - MIN_RATING_STARS + 1 },
+  (_, index) => MIN_RATING_STARS + index
+);
 
 export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
   const selectedBlock = useEditorStore((state) =>
     state.survey.blocks.find((block) => block.id === state.selectedBlockId) ?? null
   );
   const updateBlock = useEditorStore((state) => state.updateBlock);
+  const dispatch = useEditorStore((state) => state.dispatch);
+  const options = selectedBlock && 'options' in selectedBlock ? selectedBlock.options : null;
 
   function patchSelectedBlock(patch: Partial<SurveyBlock>) {
     if (!selectedBlock || readOnly) {
@@ -50,30 +48,32 @@ export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
   }
 
   function updateChoiceOption(optionIndex: number, text: string) {
-    if (!selectedBlock || !('options' in selectedBlock)) {
-      return;
-    }
+    if (!options) return;
 
     patchSelectedBlock({
-      options: selectedBlock.options.map((option, currentIndex) =>
+      options: options.map((option, currentIndex) =>
         currentIndex === optionIndex ? { ...option, text } : option
       )
     });
   }
 
-  function addChoiceOption() {
-    if (!selectedBlock || !('options' in selectedBlock) || readOnly) {
-      return;
-    }
+  // Each list operation gets its own undo step, even immediately after a text edit.
+  function replaceOptions(nextOptions: ChoiceOption[]) {
+    if (!selectedBlock || readOnly || !nextOptions.length) return;
+    dispatch([{ type: 'updateBlock', blockId: selectedBlock.id, changes: { options: nextOptions } }]);
+  }
 
+  function addChoiceOption() {
+    if (!options) return;
+
+    let number = options.length + 1;
+    while (options.some((option) => option.text === `选项 ${number}`)) number += 1;
     const nextOption: ChoiceOption = {
       id: `option-${crypto.randomUUID()}`,
-      text: `选项 ${selectedBlock.options.length + 1}`
+      text: `选项 ${number}`
     };
 
-    patchSelectedBlock({
-      options: [...selectedBlock.options, nextOption]
-    });
+    replaceOptions([...options, nextOption]);
   }
 
   if (!selectedBlock) {
@@ -87,17 +87,14 @@ export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
     );
   }
 
-  const isQuestionBlock =
-    selectedBlock.type === 'input' ||
-    selectedBlock.type === 'singleChoice' ||
-    selectedBlock.type === 'multiChoice';
+  const isQuestion = isQuestionBlock(selectedBlock);
   const canAlign = selectedBlock.type === 'title' || selectedBlock.type === 'paragraph';
 
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-[#e2e8f0]">
         <h3 className="text-[16px] font-bold text-[#0f172a] m-0">组件属性</h3>
-        <span className="ui-chip bg-[#f1f5f9] text-[#475467]">{getBlockTypeLabel(selectedBlock.type)}</span>
+        <span className="ui-chip bg-[#f1f5f9] text-[#475467]">{blockDefinitions[selectedBlock.type].questionName}</span>
         {readOnly ? <span className="ui-chip ui-chip-warning">只读</span> : null}
       </div>
 
@@ -132,21 +129,19 @@ export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
           </Field>
         ) : null}
 
-        {isQuestionBlock ? (
-          <Field label="题目标题">
-            <input
-              aria-label="题目标题"
-              className="ui-input"
-              disabled={readOnly}
-              onChange={(event) => patchSelectedBlock({ label: event.target.value })}
-              type="text"
-              value={selectedBlock.label}
-            />
-          </Field>
-        ) : null}
-
-        {isQuestionBlock ? (
+        {isQuestion ? (
           <>
+            <Field label="题目标题">
+              <input
+                aria-label="题目标题"
+                className="ui-input"
+                disabled={readOnly}
+                onChange={(event) => patchSelectedBlock({ label: event.target.value })}
+                type="text"
+                value={selectedBlock.label}
+              />
+            </Field>
+
             <Field label="题目描述">
               <textarea
                 aria-label="题目描述"
@@ -215,7 +210,7 @@ export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
           </>
         ) : null}
 
-        {selectedBlock.type === 'input' ? (
+        {blockDefinitions[selectedBlock.type].ai.fields.includes('placeholder') ? (
           <Field label="占位提示">
             <input
               aria-label="占位提示"
@@ -223,12 +218,26 @@ export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
               disabled={readOnly}
               onChange={(event) => patchSelectedBlock({ placeholder: event.target.value || undefined })}
               type="text"
-              value={selectedBlock.placeholder ?? ''}
+              value={'placeholder' in selectedBlock ? selectedBlock.placeholder ?? '' : ''}
             />
           </Field>
         ) : null}
 
-        {selectedBlock.type === 'singleChoice' || selectedBlock.type === 'multiChoice' ? (
+        {selectedBlock.type === 'rating' ? (
+          <Field label="最高星级">
+            <select
+              aria-label="最高星级"
+              className="ui-select"
+              disabled={readOnly}
+              onChange={(event) => patchSelectedBlock({ maxRating: Number(event.target.value) })}
+              value={selectedBlock.maxRating ?? DEFAULT_MAX_RATING}
+            >
+              {ratingLimits.map((limit) => <option key={limit} value={limit}>{limit} 星</option>)}
+            </select>
+          </Field>
+        ) : null}
+
+        {options ? (
           <section className="ui-panel-soft p-4">
             <div className="flex items-center justify-between gap-3">
               <strong className="text-[15px] leading-6 text-[#101828]">选项</strong>
@@ -237,17 +246,48 @@ export function InspectorPanel({ readOnly = false }: { readOnly?: boolean }) {
               </button>
             </div>
             <div className="mt-3 flex flex-col gap-3">
-              {selectedBlock.options.map((option, optionIndex) => (
-                <Field key={option.id} label={`选项文案 ${optionIndex + 1}`}>
-                  <input
-                    aria-label={`选项文案 ${optionIndex + 1}`}
-                    className="ui-input"
-                    disabled={readOnly}
-                    onChange={(event) => updateChoiceOption(optionIndex, event.target.value)}
-                    type="text"
-                    value={option.text}
-                  />
-                </Field>
+              {options.map((option, index) => (
+                <div className="inspector-option" key={option.id}>
+                  <Field label={`选项文案 ${index + 1}`}>
+                    <input
+                      aria-label={`选项文案 ${index + 1}`}
+                      className="ui-input"
+                      disabled={readOnly}
+                      onChange={(event) => updateChoiceOption(index, event.target.value)}
+                      type="text"
+                      value={option.text}
+                    />
+                  </Field>
+                  <div className="inspector-option-actions">
+                    <button
+                      aria-label={`上移选项 ${index + 1}`}
+                      className="ui-btn ui-btn-secondary"
+                      disabled={readOnly || index === 0}
+                      onClick={() => replaceOptions(arrayMove(options, index, index - 1))}
+                      type="button"
+                    >
+                      上移
+                    </button>
+                    <button
+                      aria-label={`下移选项 ${index + 1}`}
+                      className="ui-btn ui-btn-secondary"
+                      disabled={readOnly || index === options.length - 1}
+                      onClick={() => replaceOptions(arrayMove(options, index, index + 1))}
+                      type="button"
+                    >
+                      下移
+                    </button>
+                    <button
+                      aria-label={`删除选项 ${index + 1}`}
+                      className="ui-btn ui-btn-danger"
+                      disabled={readOnly || options.length <= 1}
+                      onClick={() => replaceOptions(options.filter((_, current) => current !== index))}
+                      type="button"
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
               ))}
             </div>
           </section>

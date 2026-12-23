@@ -1,6 +1,15 @@
-import { getAnswerKind, getBlockDisplayText } from '@/features/block-library/definitions';
+import { DEFAULT_MAX_RATING, getAnswerKind, getBlockDisplayText } from '@/features/block-library/definitions';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
-import type { MultiChoiceBlock, SingleChoiceBlock, SurveyDocument } from '@/features/survey-schema/schema';
+import { parseRating } from '@/features/responses/validation';
+import type {
+  InputBlock,
+  MultiChoiceBlock,
+  RatingBlock,
+  SelectBlock,
+  SingleChoiceBlock,
+  SurveyDocument,
+  TextareaBlock
+} from '@/features/survey-schema/schema';
 
 type OptionStat = {
   label: string;
@@ -10,7 +19,7 @@ type OptionStat = {
 
 type InputQuestionAnalytics = {
   blockId: string;
-  type: 'input';
+  type: 'input' | 'textarea';
   label: string;
   answerCount: number;
   emptyCount: number;
@@ -19,7 +28,7 @@ type InputQuestionAnalytics = {
 
 type ChoiceQuestionAnalytics = {
   blockId: string;
-  type: 'singleChoice' | 'multiChoice';
+  type: 'singleChoice' | 'multiChoice' | 'select';
   label: string;
   answeredCount: number;
   emptyCount: number;
@@ -27,7 +36,18 @@ type ChoiceQuestionAnalytics = {
   unknownOptions: OptionStat[];
 };
 
-export type QuestionAnalytics = InputQuestionAnalytics | ChoiceQuestionAnalytics;
+export type RatingQuestionAnalytics = {
+  blockId: string;
+  type: 'rating';
+  label: string;
+  maxRating: number;
+  answeredCount: number;
+  emptyCount: number;
+  average: number | null;
+  distribution: Array<{ score: number; count: number; percentage: number }>;
+};
+
+export type QuestionAnalytics = InputQuestionAnalytics | ChoiceQuestionAnalytics | RatingQuestionAnalytics;
 
 export type SurveyResponseAnalytics = {
   responseCount: number;
@@ -51,24 +71,54 @@ function normalizeAnswerValues(value: SurveyResponseValue | undefined) {
   return [...new Set(values)];
 }
 
-function summarizeInput(blockId: string, label: string, responses: SurveyResponseRecord[]): InputQuestionAnalytics {
+function summarizeInput(block: InputBlock | TextareaBlock, responses: SurveyResponseRecord[]): InputQuestionAnalytics {
   const answers = responses
-    .map((response) => response.answers[blockId])
+    .map((response) => response.answers[block.id])
     .map((value) => (typeof value === 'string' ? value.trim() : Array.isArray(value) ? value.join('、').trim() : ''))
     .filter(Boolean);
 
   return {
-    blockId,
-    type: 'input',
-    label,
+    blockId: block.id,
+    type: block.type,
+    label: getBlockDisplayText(block),
     answerCount: answers.length,
     emptyCount: Math.max(0, responses.length - answers.length),
     answers
   };
 }
 
+function summarizeRating(block: RatingBlock, responses: SurveyResponseRecord[]): RatingQuestionAnalytics {
+  const maxRating = block.maxRating ?? DEFAULT_MAX_RATING;
+  const counts = Array<number>(maxRating).fill(0);
+  let answeredCount = 0;
+  let total = 0;
+
+  for (const response of responses) {
+    const score = parseRating(response.answers[block.id], maxRating);
+    if (score === null) continue;
+    counts[score - 1] += 1;
+    answeredCount += 1;
+    total += score;
+  }
+
+  return {
+    blockId: block.id,
+    type: block.type,
+    label: getBlockDisplayText(block),
+    maxRating,
+    answeredCount,
+    emptyCount: responses.length - answeredCount,
+    average: answeredCount ? total / answeredCount : null,
+    distribution: counts.map((count, index) => ({
+      score: index + 1,
+      count,
+      percentage: percentage(count, answeredCount)
+    }))
+  };
+}
+
 function summarizeChoice(
-  block: SingleChoiceBlock | MultiChoiceBlock,
+  block: SingleChoiceBlock | MultiChoiceBlock | SelectBlock,
   responses: SurveyResponseRecord[]
 ): ChoiceQuestionAnalytics {
   const optionLabels = block.options.map((option) => option.text);
@@ -127,8 +177,12 @@ export function buildSurveyResponseAnalytics(
     questions: document.blocks.flatMap((block): QuestionAnalytics[] => {
       const kind = getAnswerKind(block);
 
-      if (kind === 'text') {
-        return [summarizeInput(block.id, getBlockDisplayText(block), responses)];
+      if (kind === 'text' && (block.type === 'input' || block.type === 'textarea')) {
+        return [summarizeInput(block, responses)];
+      }
+
+      if (kind === 'rating' && block.type === 'rating') {
+        return [summarizeRating(block, responses)];
       }
 
       return kind !== 'none' && 'options' in block ? [summarizeChoice(block, responses)] : [];

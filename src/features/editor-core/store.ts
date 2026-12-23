@@ -25,6 +25,7 @@ export type EditorStoreState = {
   dispatch: (operations: SurveyOperation[], options?: DispatchOptions) => boolean;
   addBlock: (input: { type: SurveyBlockType; beforeBlockId?: string | null }) => void;
   updateSurveyTitle: (title: string) => void;
+  updateSurveySettings: (changes: { description?: string | null; submitLabel?: string }) => void;
   updateBlock: (blockId: string, patch: Partial<SurveyBlock>) => void;
   removeBlock: (blockId: string) => void;
   duplicateBlock: (blockId: string) => void;
@@ -131,6 +132,9 @@ export function createEditorStore({
     },
     updateSurveyTitle: (title) => {
       get().dispatch([{ type: 'updateSurvey', changes: { title } }], { coalesceKey: 'survey:title' });
+    },
+    updateSurveySettings: (changes) => {
+      get().dispatch([{ type: 'updateSurvey', changes }], { coalesceKey: 'survey:settings' });
     },
     updateBlock: (blockId, patch) => {
       const changes = Object.fromEntries(

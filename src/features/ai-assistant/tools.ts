@@ -5,10 +5,13 @@ import {
   getBlockDefinition,
   getBlockDisplayText,
   getBlockTypesWithField,
+  DEFAULT_MAX_RATING,
+  MAX_RATING_STARS,
+  MIN_RATING_STARS,
   type BlockField
 } from '@/features/block-library/definitions';
 import { applyOperation, type SurveyOperation } from '@/features/editor-core/operations';
-import { surveyDocumentSchema, type ChoiceOption, type SurveyBlock, type SurveyDocument } from '@/features/survey-schema/schema';
+import { maxRatingSchema, surveyDocumentSchema, type ChoiceOption, type SurveyBlock, type SurveyDocument } from '@/features/survey-schema/schema';
 
 // The model edits a survey by calling these tools. Each call maps onto one editor
 // operation, so the model works with the same vocabulary as a person in the editor.
@@ -39,6 +42,10 @@ const fieldSchemas: Record<BlockField, { schema: Record<string, unknown>; descri
   description: { schema: { type: 'string' }, description: '题目补充说明；传空字符串表示清除。' },
   required: { schema: { type: 'boolean' }, description: '是否必填。' },
   placeholder: { schema: { type: 'string' }, description: '占位提示；传空字符串表示清除。' },
+  maxRating: {
+    schema: { type: 'integer', minimum: MIN_RATING_STARS, maximum: MAX_RATING_STARS },
+    description: `最高星级，默认 ${DEFAULT_MAX_RATING} 星。`
+  },
   options: {
     schema: { type: 'array', items: { type: 'string' } },
     description: '完整的选项文字列表，会整体替换原有选项。'
@@ -159,6 +166,7 @@ const fieldsSchema = z.object({
   description: z.string().optional(),
   required: z.boolean().optional(),
   placeholder: z.string().optional(),
+  maxRating: maxRatingSchema.optional(),
   options: optionsSchema
 });
 
@@ -214,6 +222,7 @@ function buildNewBlock(id: string, args: z.infer<typeof toolArgSchemas.add_block
     description: text(args.description),
     required: args.required,
     placeholder: text(args.placeholder),
+    maxRating: args.maxRating,
     options: buildOptions(args.options)
   });
 }
@@ -227,6 +236,7 @@ function buildChanges(block: SurveyBlock, args: Fields) {
   if (args.align !== undefined) changes.align = args.align;
   if (args.description !== undefined) changes.description = text(args.description) ?? null;
   if (args.placeholder !== undefined) changes.placeholder = text(args.placeholder) ?? null;
+  if (args.maxRating !== undefined) changes.maxRating = args.maxRating;
   if (args.required !== undefined) changes.required = args.required ? true : null;
   if (args.options !== undefined) {
     changes.options = buildOptions(args.options, 'options' in block ? block.options : []);

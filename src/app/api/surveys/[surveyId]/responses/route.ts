@@ -8,7 +8,14 @@ import {
 } from '@/features/demo-mode/http';
 import { assertSubmitQuota, recordSubmitUsage } from '@/features/demo-mode/quota';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { getPublishedSurvey, listSurveyResponses, submitSurveyResponse } from '@/features/persistence/repository';
+import {
+  getPublishedSurvey,
+  listSurveyResponses,
+  submitSurveyResponse,
+  SURVEY_CLOSED_CODE,
+  SURVEY_CLOSED_MESSAGE,
+  SurveyCollectionClosedError
+} from '@/features/persistence/repository';
 import { trimRollingSampleResponses } from '@/features/demo-mode/samples';
 import { redactTextAnswers } from '@/features/responses/redaction';
 import { validateSurveyAnswers } from '@/features/responses/validation';
@@ -42,6 +49,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ surv
       return jsonWithDemoContext({ error: 'Published survey not found' }, { status: 404 }, demoContext);
     }
 
+    if (published.closedAt) {
+      return jsonWithDemoContext(
+        { error: SURVEY_CLOSED_MESSAGE, code: SURVEY_CLOSED_CODE },
+        { status: 403 },
+        demoContext
+      );
+    }
+
     const responses = await listSurveyResponses(surveyId);
     const recent = responses.slice(0, getLimit(request));
 
@@ -69,6 +84,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
 
     if (!published) {
       return jsonWithDemoContext({ error: 'Published survey not found' }, { status: 404 }, demoContext);
+    }
+
+    if (published.closedAt) {
+      return jsonWithDemoContext(
+        { error: SURVEY_CLOSED_MESSAGE, code: SURVEY_CLOSED_CODE },
+        { status: 403 },
+        demoContext
+      );
     }
 
     const validation = validateSurveyAnswers(published.document, body?.answers ?? {});
@@ -116,6 +139,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
     const quotaResponse = demoQuotaResponse(error, demoContext);
     if (quotaResponse) {
       return quotaResponse;
+    }
+
+    if (error instanceof SurveyCollectionClosedError) {
+      return jsonWithDemoContext(
+        { error: error.message, code: error.code },
+        { status: 403 },
+        demoContext
+      );
     }
 
     if (error instanceof Error && error.message === 'Published survey not found') {

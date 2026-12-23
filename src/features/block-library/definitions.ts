@@ -1,9 +1,12 @@
 import type {
   ChoiceOption,
+  InputBlock,
   MultiChoiceBlock,
+  SelectBlock,
   SingleChoiceBlock,
   SurveyBlock,
-  SurveyBlockType
+  SurveyBlockType,
+  TextareaBlock
 } from '@/features/survey-schema/schema';
 
 // One entry per block type: everything that is not a zod schema or a React
@@ -12,10 +15,14 @@ import type {
 // the discriminated union needs them statically; renderers are in registry.ts.)
 
 // How a respondent answers a block. `none` marks display-only blocks.
-export type AnswerKind = 'none' | 'text' | 'single' | 'multiple';
+export type AnswerKind = 'none' | 'text' | 'single' | 'multiple' | 'rating';
+
+export const DEFAULT_MAX_RATING = 5;
+export const MIN_RATING_STARS = 3;
+export const MAX_RATING_STARS = 10;
 
 // The editable fields a block type can have, as the AI tools name them.
-export type BlockField = 'label' | 'content' | 'level' | 'align' | 'description' | 'required' | 'placeholder' | 'options';
+export type BlockField = 'label' | 'content' | 'level' | 'align' | 'description' | 'required' | 'placeholder' | 'options' | 'maxRating';
 
 // Field values after the AI layer has trimmed them and resolved option ids.
 export type BlockFieldValues = {
@@ -26,6 +33,7 @@ export type BlockFieldValues = {
   description?: string;
   required?: boolean;
   placeholder?: string;
+  maxRating?: number;
   options?: ChoiceOption[];
 };
 
@@ -67,31 +75,78 @@ function questionFields(fields: BlockFieldValues) {
   };
 }
 
-type ChoiceBlock = SingleChoiceBlock | MultiChoiceBlock;
+function textDefinition(config: {
+  type: 'input' | 'textarea';
+  name: string;
+  questionName: string;
+  icon: string;
+  hint: string;
+}): BlockDefinition<InputBlock | TextareaBlock> {
+  return {
+    type: config.type,
+    name: config.name,
+    questionName: config.questionName,
+    palette: { group: '用户输入', icon: config.icon, hint: config.hint },
+    answer: 'text',
+    create: (id) => ({ id, type: config.type, label: config.questionName, placeholder: '请输入' }),
+    displayText: (block) => block.label,
+    ai: {
+      description: config.questionName,
+      fields: ['label', 'description', 'required', 'placeholder'],
+      build: (id, fields) => {
+        if (!fields.label) return `${config.questionName}缺少标题`;
+        return {
+          id,
+          type: config.type,
+          label: fields.label,
+          ...questionFields(fields),
+          ...(fields.placeholder ? { placeholder: fields.placeholder } : {})
+        };
+      }
+    }
+  };
+}
 
-// Single and multiple choice differ only in how many options can be picked.
+type ChoiceBlock = SingleChoiceBlock | MultiChoiceBlock | SelectBlock;
+
 function choiceDefinition(config: {
   type: ChoiceBlock['type'];
   name: string;
   icon: string;
   hint: string;
-  answer: AnswerKind;
+  answer: 'single' | 'multiple';
 }): BlockDefinition<ChoiceBlock> {
+  const isSelect = config.type === 'select';
   return {
     type: config.type,
     name: config.name,
     questionName: `${config.name}题`,
     palette: { group: '用户选择', icon: config.icon, hint: config.hint },
     answer: config.answer,
-    create: (id) => ({ id, type: config.type, label: `${config.name}题`, options: defaultOptions() }),
+    create: (id) => ({
+      id,
+      type: config.type,
+      label: `${config.name}题`,
+      options: defaultOptions(),
+      ...(isSelect ? { placeholder: '请选择' } : {})
+    }),
     displayText: (block) => block.label,
     ai: {
       description: config.name,
-      fields: ['label', 'description', 'required', 'options'],
+      fields: isSelect
+        ? ['label', 'description', 'required', 'options', 'placeholder']
+        : ['label', 'description', 'required', 'options'],
       build: (id, fields) => {
         if (!fields.label) return '选择题缺少标题';
         if (!fields.options?.length) return '选择题缺少选项';
-        return { id, type: config.type, label: fields.label, ...questionFields(fields), options: fields.options };
+        return {
+          id,
+          type: config.type,
+          label: fields.label,
+          ...questionFields(fields),
+          options: fields.options,
+          ...(isSelect && fields.placeholder ? { placeholder: fields.placeholder } : {})
+        };
       }
     }
   };
@@ -136,29 +191,20 @@ export const blockDefinitions: { [T in SurveyBlockType]: BlockDefinition<Extract
       }
     }
   },
-  input: {
+  input: textDefinition({
     type: 'input',
     name: '填写框',
     questionName: '填写题',
-    palette: { group: '用户输入', icon: 'T', hint: '允许用户输入一行文字' },
-    answer: 'text',
-    create: (id) => ({ id, type: 'input', label: '填写题', placeholder: '请输入' }),
-    displayText: (block) => block.label,
-    ai: {
-      description: '填写题',
-      fields: ['label', 'description', 'required', 'placeholder'],
-      build: (id, fields) =>
-        fields.label
-          ? {
-              id,
-              type: 'input',
-              label: fields.label,
-              ...questionFields(fields),
-              ...(fields.placeholder ? { placeholder: fields.placeholder } : {})
-            }
-          : '填写题缺少标题'
-    }
-  },
+    icon: 'T',
+    hint: '允许用户输入一行文字'
+  }) as BlockDefinition<InputBlock>,
+  textarea: textDefinition({
+    type: 'textarea',
+    name: '多行文本',
+    questionName: '多行文本题',
+    icon: '¶',
+    hint: '允许用户输入多行文字'
+  }) as BlockDefinition<TextareaBlock>,
   singleChoice: choiceDefinition({
     type: 'singleChoice',
     name: '单选',
@@ -172,7 +218,37 @@ export const blockDefinitions: { [T in SurveyBlockType]: BlockDefinition<Extract
     icon: '☑',
     hint: '在多个选项中选择多个',
     answer: 'multiple'
-  }) as BlockDefinition<MultiChoiceBlock>
+  }) as BlockDefinition<MultiChoiceBlock>,
+  select: choiceDefinition({
+    type: 'select',
+    name: '下拉单选',
+    icon: '▾',
+    hint: '从下拉列表中选择一项',
+    answer: 'single'
+  }) as BlockDefinition<SelectBlock>,
+  rating: {
+    type: 'rating',
+    name: '星级评分',
+    questionName: '星级评分题',
+    palette: { group: '评分量表', icon: '★', hint: '点击星星进行评分' },
+    answer: 'rating',
+    create: (id) => ({ id, type: 'rating', label: '星级评分题', maxRating: DEFAULT_MAX_RATING }),
+    displayText: (block) => block.label,
+    ai: {
+      description: '星级评分题',
+      fields: ['label', 'description', 'required', 'maxRating'],
+      build: (id, fields) => {
+        if (!fields.label) return '星级评分题缺少标题';
+        return {
+          id,
+          type: 'rating',
+          label: fields.label,
+          ...questionFields(fields),
+          maxRating: fields.maxRating ?? DEFAULT_MAX_RATING
+        };
+      }
+    }
+  }
 };
 
 export const blockTypes = Object.keys(blockDefinitions) as SurveyBlockType[];
@@ -189,7 +265,7 @@ export function getAnswerKind(block: SurveyBlock): AnswerKind {
   return blockDefinitions[block.type].answer;
 }
 
-export function isQuestionBlock(block: SurveyBlock) {
+export function isQuestionBlock(block: SurveyBlock): block is Exclude<SurveyBlock, { type: 'title' | 'paragraph' }> {
   return getAnswerKind(block) !== 'none';
 }
 

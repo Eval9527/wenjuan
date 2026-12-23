@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_MAX_RATING, MAX_RATING_STARS, MIN_RATING_STARS } from '@/features/block-library/definitions';
 
 export const choiceOptionSchema = z.object({
   id: z.string().min(1),
@@ -29,6 +30,17 @@ export const inputBlockSchema = z.object({
   placeholder: z.string().optional()
 });
 
+export const textareaBlockSchema = inputBlockSchema.extend({
+  type: z.literal('textarea')
+});
+
+export const maxRatingSchema = z.number().int().min(MIN_RATING_STARS).max(MAX_RATING_STARS);
+
+export const ratingBlockSchema = inputBlockSchema.omit({ placeholder: true }).extend({
+  type: z.literal('rating'),
+  maxRating: maxRatingSchema.optional().transform((value): number | undefined => value ?? DEFAULT_MAX_RATING)
+});
+
 export const singleChoiceBlockSchema = z.object({
   id: z.string().min(1),
   type: z.literal('singleChoice'),
@@ -47,12 +59,20 @@ export const multiChoiceBlockSchema = z.object({
   options: z.array(choiceOptionSchema).min(1)
 });
 
+export const selectBlockSchema = singleChoiceBlockSchema.extend({
+  type: z.literal('select'),
+  placeholder: z.string().optional()
+});
+
 export const surveyBlockSchema = z.discriminatedUnion('type', [
   titleBlockSchema,
   paragraphBlockSchema,
   inputBlockSchema,
+  textareaBlockSchema,
   singleChoiceBlockSchema,
-  multiChoiceBlockSchema
+  multiChoiceBlockSchema,
+  selectBlockSchema,
+  ratingBlockSchema
 ]);
 
 const surveyDocumentObjectSchema = z.object({
@@ -118,6 +138,9 @@ export type ChoiceOption = z.infer<typeof choiceOptionSchema>;
 export type TitleBlock = z.infer<typeof titleBlockSchema>;
 export type ParagraphBlock = z.infer<typeof paragraphBlockSchema>;
 export type InputBlock = z.infer<typeof inputBlockSchema>;
+export type TextareaBlock = z.infer<typeof textareaBlockSchema>;
+export type RatingBlock = z.infer<typeof ratingBlockSchema>;
+export type SelectBlock = z.infer<typeof selectBlockSchema>;
 export type SingleChoiceBlock = z.infer<typeof singleChoiceBlockSchema>;
 export type MultiChoiceBlock = z.infer<typeof multiChoiceBlockSchema>;
 export type SurveyDocument = z.infer<typeof surveyDocumentSchema>;

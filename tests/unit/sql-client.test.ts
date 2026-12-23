@@ -31,7 +31,7 @@ describe('sql client pool config', () => {
     });
 
     await expect(ensureSqlSchema()).resolves.toBeUndefined();
-    expect(query).toHaveBeenCalledTimes(7);
+    expect(query).toHaveBeenCalledTimes(8);
     expect(query.mock.calls[0][0]).toContain('create table if not exists wenjuan_surveys');
     expect(query.mock.calls[1][0]).toContain('create table if not exists wenjuan_surveys');
   });
@@ -47,7 +47,7 @@ describe('sql client pool config', () => {
     });
 
     await expect(ensureSqlSchema()).resolves.toBeUndefined();
-    expect(query).toHaveBeenCalledTimes(8);
+    expect(query).toHaveBeenCalledTimes(9);
     expect(query.mock.calls[0][0]).toContain('create table if not exists wenjuan_surveys');
     expect(query.mock.calls[1][0]).toContain('create table if not exists wenjuan_surveys');
     expect(query.mock.calls[2][0]).toContain('create table if not exists wenjuan_surveys');

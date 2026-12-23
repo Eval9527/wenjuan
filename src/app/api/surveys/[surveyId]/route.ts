@@ -13,7 +13,14 @@ import {
 import { assertSurveyCreateQuota, recordSurveyCreateUsage } from '@/features/demo-mode/quota';
 import { surveyDocumentSchema } from '@/features/survey-schema/schema';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { getLatestSurveyDraft, getPublishedSurvey, listSurveyResponses, saveSurveyDraft } from '@/features/persistence/repository';
+import {
+  deleteSurvey,
+  getLatestSurveyDraft,
+  getPublishedSurvey,
+  listSurveyResponses,
+  saveSurveyDraft,
+  setSurveyCollectionClosed
+} from '@/features/persistence/repository';
 
 export async function GET(request: Request, { params }: { params: Promise<{ surveyId: string }> }) {
   const { surveyId } = await params;
@@ -120,6 +127,84 @@ export async function PUT(request: Request, { params }: { params: Promise<{ surv
       return quotaResponse;
     }
 
+    if (isDatabaseUnavailableError(error)) {
+      return createDatabaseUnavailableResponse();
+    }
+
+    throw error;
+  }
+}
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ surveyId: string }> }) {
+  const { surveyId } = await params;
+
+  try {
+    const demoContext = await getDemoRequestContext(request);
+    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+
+    if (access === 'denied') {
+      return surveyForbiddenResponse(demoContext);
+    }
+
+    if (access === 'read') {
+      return sampleReadOnlyResponse(demoContext);
+    }
+
+    if (access === 'missing') {
+      return jsonWithDemoContext({ error: 'Survey not found' }, { status: 404 }, demoContext);
+    }
+
+    const body = await request.json().catch(() => null);
+    if (typeof body?.closed !== 'boolean') {
+      return jsonWithDemoContext({ error: 'Invalid closed status' }, { status: 400 }, demoContext);
+    }
+
+    const published = await getPublishedSurvey(surveyId);
+    if (!published) {
+      return jsonWithDemoContext({ error: '仅已发布问卷支持停止或恢复收集。' }, { status: 400 }, demoContext);
+    }
+
+    const updated = await setSurveyCollectionClosed(surveyId, body.closed);
+    if (!updated) {
+      return jsonWithDemoContext({ error: '仅已发布问卷支持停止或恢复收集。' }, { status: 400 }, demoContext);
+    }
+
+    return jsonWithDemoContext(updated, undefined, demoContext);
+  } catch (error) {
+    if (isDatabaseUnavailableError(error)) {
+      return createDatabaseUnavailableResponse();
+    }
+
+    throw error;
+  }
+}
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ surveyId: string }> }) {
+  const { surveyId } = await params;
+
+  try {
+    const demoContext = await getDemoRequestContext(request);
+    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+
+    if (access === 'denied') {
+      return surveyForbiddenResponse(demoContext);
+    }
+
+    if (access === 'read') {
+      return sampleReadOnlyResponse(demoContext);
+    }
+
+    if (access === 'missing') {
+      return jsonWithDemoContext({ error: 'Survey not found' }, { status: 404 }, demoContext);
+    }
+
+    const deleted = await deleteSurvey(surveyId);
+    if (!deleted) {
+      return jsonWithDemoContext({ error: 'Survey not found' }, { status: 404 }, demoContext);
+    }
+
+    return jsonWithDemoContext({ deleted: true, surveyId }, undefined, demoContext);
+  } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return createDatabaseUnavailableResponse();
     }

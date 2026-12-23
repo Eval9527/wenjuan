@@ -36,8 +36,11 @@ describe('block definitions', () => {
       ['title', 'none'],
       ['paragraph', 'none'],
       ['input', 'text'],
+      ['textarea', 'text'],
       ['singleChoice', 'single'],
-      ['multiChoice', 'multiple']
+      ['multiChoice', 'multiple'],
+      ['select', 'single'],
+      ['rating', 'rating']
     ]);
   });
 
@@ -46,8 +49,10 @@ describe('block definitions', () => {
     const properties = addBlock?.parameters.properties as Record<string, { enum?: string[]; description?: string }>;
 
     expect(properties.type.enum).toEqual(blockTypes);
-    expect(getBlockTypesWithField('options')).toEqual(['singleChoice', 'multiChoice']);
-    expect(properties.options.description).toContain('适用题型：singleChoice、multiChoice。');
-    expect(properties.placeholder.description).toContain('适用题型：input。');
+    expect(getBlockTypesWithField('options')).toEqual(['singleChoice', 'multiChoice', 'select']);
+    expect(properties.options.description).toContain('适用题型：singleChoice、multiChoice、select。');
+    expect(properties.placeholder.description).toContain('适用题型：input、textarea、select。');
+    expect(properties.maxRating.description).toContain('适用题型：rating。');
+    expect(properties.maxRating).toMatchObject({ type: 'integer', minimum: 3, maximum: 10 });
   });
 });

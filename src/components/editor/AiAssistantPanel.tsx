@@ -27,15 +27,34 @@ const QUICK_PROMPTS = [
 
 function GlobalSurveySettings({ readOnly = false }: { readOnly?: boolean }) {
   const surveyTitle = useEditorStore((state) => state.survey.title);
+  const surveyDescription = useEditorStore((state) => state.survey.description ?? '');
+  const submitLabel = useEditorStore((state) => state.survey.settings.submitLabel);
   const updateSurveyTitle = useEditorStore((state) => state.updateSurveyTitle);
+  const updateSurveySettings = useEditorStore((state) => state.updateSurveySettings);
   const [draftTitle, setDraftTitle] = useState(surveyTitle);
+  const [draftDescription, setDraftDescription] = useState(surveyDescription);
+  const [draftSubmitLabel, setDraftSubmitLabel] = useState(submitLabel);
   const [isComposingTitle, setIsComposingTitle] = useState(false);
+  const [isComposingDescription, setIsComposingDescription] = useState(false);
+  const [isComposingSubmitLabel, setIsComposingSubmitLabel] = useState(false);
 
   useEffect(() => {
     if (!isComposingTitle) {
       setDraftTitle(surveyTitle);
     }
   }, [isComposingTitle, surveyTitle]);
+
+  useEffect(() => {
+    if (!isComposingDescription) {
+      setDraftDescription(surveyDescription);
+    }
+  }, [isComposingDescription, surveyDescription]);
+
+  useEffect(() => {
+    if (!isComposingSubmitLabel) {
+      setDraftSubmitLabel(submitLabel);
+    }
+  }, [isComposingSubmitLabel, submitLabel]);
 
   function commitTitle(nextTitle: string) {
     const normalizedTitle = nextTitle.trim();
@@ -45,12 +64,32 @@ function GlobalSurveySettings({ readOnly = false }: { readOnly?: boolean }) {
     }
   }
 
+  function commitDescription(nextDescription: string) {
+    if (readOnly) {
+      return;
+    }
+
+    const normalizedNext = nextDescription.trim() ? nextDescription : null;
+    const normalizedCurrent = surveyDescription.trim() ? surveyDescription : null;
+    if (normalizedNext !== normalizedCurrent) {
+      updateSurveySettings({ description: normalizedNext });
+    }
+  }
+
+  function commitSubmitLabel(nextSubmitLabel: string) {
+    const normalizedLabel = nextSubmitLabel.trim();
+
+    if (!readOnly && normalizedLabel && normalizedLabel !== submitLabel) {
+      updateSurveySettings({ submitLabel: normalizedLabel });
+    }
+  }
+
   return (
     <div className="ai-global-settings ui-panel-soft p-4">
       <div className="space-y-1">
         <strong className="text-[15px] leading-6 text-[#101828]">问卷设置</strong>
         <p className="m-0 text-xs leading-5 text-[#667085]">
-          这里设置整份问卷标题，不会同步修改画布里的标题组件。
+          这里设置整份问卷标题、说明和提交按钮文案，不会同步修改画布里的标题组件。
         </p>
       </div>
       <label className="ui-field mt-3">
@@ -59,7 +98,13 @@ function GlobalSurveySettings({ readOnly = false }: { readOnly?: boolean }) {
           aria-label="全局问卷标题"
           className="ui-input"
           disabled={readOnly}
-          onBlur={(event) => commitTitle(event.target.value)}
+          onBlur={(event) => {
+            if (!event.target.value.trim()) {
+              setDraftTitle(surveyTitle);
+              return;
+            }
+            commitTitle(event.target.value);
+          }}
           onChange={(event) => {
             setDraftTitle(event.target.value);
             if (!isComposingTitle) {
@@ -75,6 +120,60 @@ function GlobalSurveySettings({ readOnly = false }: { readOnly?: boolean }) {
           placeholder="输入问卷标题"
           type="text"
           value={draftTitle}
+        />
+      </label>
+      <label className="ui-field mt-3">
+        <span className="ui-field-label">问卷说明</span>
+        <textarea
+          aria-label="问卷说明"
+          className="ui-textarea"
+          disabled={readOnly}
+          onBlur={(event) => commitDescription(event.target.value)}
+          onChange={(event) => {
+            setDraftDescription(event.target.value);
+            if (!isComposingDescription) {
+              commitDescription(event.target.value);
+            }
+          }}
+          onCompositionEnd={(event) => {
+            setIsComposingDescription(false);
+            setDraftDescription(event.currentTarget.value);
+            commitDescription(event.currentTarget.value);
+          }}
+          onCompositionStart={() => setIsComposingDescription(true)}
+          placeholder="可选：向填写者说明问卷目的、预计耗时等"
+          rows={2}
+          value={draftDescription}
+        />
+      </label>
+      <label className="ui-field mt-3">
+        <span className="ui-field-label">提交按钮文案</span>
+        <input
+          aria-label="提交按钮文案"
+          className="ui-input"
+          disabled={readOnly}
+          onBlur={(event) => {
+            if (!event.target.value.trim()) {
+              setDraftSubmitLabel(submitLabel);
+              return;
+            }
+            commitSubmitLabel(event.target.value);
+          }}
+          onChange={(event) => {
+            setDraftSubmitLabel(event.target.value);
+            if (!isComposingSubmitLabel) {
+              commitSubmitLabel(event.target.value);
+            }
+          }}
+          onCompositionEnd={(event) => {
+            setIsComposingSubmitLabel(false);
+            setDraftSubmitLabel(event.currentTarget.value);
+            commitSubmitLabel(event.currentTarget.value);
+          }}
+          onCompositionStart={() => setIsComposingSubmitLabel(true)}
+          placeholder="例如：提交问卷"
+          type="text"
+          value={draftSubmitLabel}
         />
       </label>
     </div>

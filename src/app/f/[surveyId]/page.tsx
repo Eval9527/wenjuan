@@ -108,6 +108,25 @@ export default async function FillSurveyPage({
     );
   }
 
+  if (publishedSurvey.closedAt) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: 'var(--page-bg)'
+        }}
+      >
+        <div className="ui-panel" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
+          <strong>{publishedSurvey.document.title}</strong>
+          <p style={{ margin: '8px 0 0', color: '#667085' }}>这份问卷已停止收集，暂不再接收新答卷。</p>
+        </div>
+      </main>
+    );
+  }
+
   if (isFull) {
     return (
       <main

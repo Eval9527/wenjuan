@@ -6,20 +6,25 @@ export function HomeSurveyActions({
   surveyId,
   published,
   responseCount,
-  isSample = false
+  isSample = false,
+  closed = false
 }: {
   surveyId: string;
   published: boolean;
   responseCount: number;
   isSample?: boolean;
+  closed?: boolean;
 }) {
   const [actionMessage, setActionMessage] = useState('');
   const [isDuplicating, setIsDuplicating] = useState(false);
+  const [isTogglingClosed, setIsTogglingClosed] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const fillPath = `/f/${surveyId}`;
   const dataPath = `/surveys/${surveyId}/data`;
   const hasResponses = responseCount > 0;
   const actionCount = published && hasResponses ? 2 : 1;
+  const isBusy = isDuplicating || isTogglingClosed || isDeleting;
 
   async function handleDuplicateSurvey() {
     setIsDuplicating(true);
@@ -40,6 +45,56 @@ export function HomeSurveyActions({
       setActionMessage('复制问卷失败');
       setTimeout(() => setActionMessage(''), 2000);
       setIsDuplicating(false);
+    }
+  }
+
+  async function handleToggleClosed() {
+    setIsTogglingClosed(true);
+    setActionMessage('');
+
+    try {
+      const response = await fetch(`/api/surveys/${surveyId}`, {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ closed: !closed })
+      });
+
+      if (!response.ok) {
+        throw new Error('Survey status update failed');
+      }
+
+      window.location.reload();
+    } catch {
+      setActionMessage(closed ? '恢复收集失败' : '停止收集失败');
+      setTimeout(() => setActionMessage(''), 2000);
+      setIsTogglingClosed(false);
+    }
+  }
+
+  async function handleDeleteSurvey() {
+    if (!window.confirm('确定要永久删除这份问卷及所有答卷吗？此操作不可撤销。')) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setActionMessage('');
+
+    try {
+      const response = await fetch(`/api/surveys/${surveyId}`, {
+        method: 'DELETE'
+      });
+
+      if (!response.ok) {
+        throw new Error('Survey delete failed');
+      }
+
+      window.location.reload();
+    } catch {
+      setActionMessage('删除问卷失败');
+      setTimeout(() => setActionMessage(''), 2000);
+      setIsDeleting(false);
     }
   }
 
@@ -83,13 +138,36 @@ export function HomeSurveyActions({
           <div className="survey-card-more__menu" role="menu">
             <button
               className="survey-card-more__item"
-              disabled={isDuplicating}
+              disabled={isBusy}
               onClick={handleDuplicateSurvey}
               role="menuitem"
               type="button"
             >
               {isDuplicating ? '复制中...' : isSample ? '复制为我的问卷' : '复制问卷'}
             </button>
+            {!isSample && published ? (
+              <button
+                className="survey-card-more__item"
+                disabled={isBusy}
+                onClick={handleToggleClosed}
+                role="menuitem"
+                type="button"
+              >
+                {isTogglingClosed ? '处理中...' : closed ? '恢复收集' : '停止收集'}
+              </button>
+            ) : null}
+            {!isSample ? (
+              <button
+                className="survey-card-more__item"
+                disabled={isBusy}
+                onClick={handleDeleteSurvey}
+                role="menuitem"
+                style={isDeleting ? undefined : { color: '#b42318' }}
+                type="button"
+              >
+                {isDeleting ? '删除中...' : '删除问卷'}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

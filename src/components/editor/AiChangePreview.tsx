@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { AiDraftChangeSet, ChangeOperation } from '@/features/ai-assistant/types';
 import { applySelectedOperations } from '@/features/editor-core/operations';
-import { blockDefinitions, getBlockDisplayText } from '@/features/block-library/definitions';
+import { blockDefinitions, DEFAULT_MAX_RATING, getBlockDisplayText } from '@/features/block-library/definitions';
 import { blockRegistry } from '@/features/block-library/registry';
 import type { ChoiceOption, SurveyBlock, SurveyDocument } from '@/features/survey-schema/schema';
 
@@ -37,6 +37,10 @@ function formatBoolean(value: boolean | undefined) {
   return value ? '是' : '否';
 }
 
+function formatMaxRating(block?: SurveyBlock) {
+  return block?.type === 'rating' ? `${block.maxRating ?? DEFAULT_MAX_RATING} 星` : '无';
+}
+
 function formatOptions(options: ChoiceOption[] | undefined) {
   if (!options?.length) {
     return '无';
@@ -68,6 +72,8 @@ function buildUpdateDetails({
         return `占位提示：${
           currentBlock && 'placeholder' in currentBlock ? currentBlock.placeholder ?? '无' : '无'
         } → ${nextBlock && 'placeholder' in nextBlock ? nextBlock.placeholder ?? '无' : '无'}`;
+      case 'maxRating':
+        return `最高星级：${formatMaxRating(currentBlock)} → ${formatMaxRating(nextBlock)}`;
       case 'required':
         return `是否必填：${
           formatBoolean(currentBlock && 'required' in currentBlock ? currentBlock.required : undefined)
@@ -110,9 +116,10 @@ function getOperationPresentation({
         badge: '新增',
         title: `${blockTypeLabel(operation.block.type)} · ${blockDisplayText(operation.block)}`,
         details: [
-          operation.block.type === 'input' && operation.block.placeholder
+          'placeholder' in operation.block && operation.block.placeholder
             ? `占位提示：${operation.block.placeholder}`
             : null,
+          operation.block.type === 'rating' ? `最高星级：${formatMaxRating(operation.block)}` : null,
           'options' in operation.block ? `选项：${formatOptions(operation.block.options)}` : null
         ].filter(Boolean) as string[]
       };

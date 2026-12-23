@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 import { PreviewModeSwitch } from './PreviewModeSwitch';
 import { useEditorStore } from './editor-store-context';
 
@@ -80,6 +81,7 @@ export function EditorTopBar({
   const [draftTitle, setDraftTitle] = useState(surveyTitle);
   const [isComposingTitle, setIsComposingTitle] = useState(false);
   const [isDuplicating, setIsDuplicating] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditingDisabled = isLocked || interactionLocked;
   const shouldConfirmLeave = !isLocked && (persistenceState?.status === 'saving' || persistenceState?.status === 'error');
@@ -170,7 +172,7 @@ export function EditorTopBar({
   }
 
   return (
-    <header className="editor-topbar">
+    <header className="editor-topbar flex-wrap gap-2 lg:flex-nowrap">
       <div className="flex flex-1 items-center gap-3 min-w-0">
         <button onClick={handleBack} className="ui-btn ui-btn-ghost !px-2" title="返回上一页" aria-label="返回上一页">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
@@ -222,16 +224,16 @@ export function EditorTopBar({
         {interactionLocked ? <span className="sr-only">AI 生成中，编辑暂时锁定</span> : null}
       </div>
 
-      <div className="editor-toolbar-cluster shrink-0 hidden lg:flex items-center gap-1">
-        <ToolbarButton ariaLabel="撤销" disabled={!canUndo || isEditingDisabled} title="撤销" onClick={undo} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>} />
-        <ToolbarButton ariaLabel="重做" disabled={!canRedo || isEditingDisabled} title="重做" onClick={redo} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>} />
-        <div className="w-px h-4 bg-[#cbd5e1] mx-1 opacity-60" />
-        <ToolbarButton ariaLabel="复制当前题目" disabled={!selectedBlock || isEditingDisabled} title="复制" onClick={() => selectedBlock && duplicateBlock(selectedBlock.id)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>} />
-        <div className="w-px h-4 bg-[#cbd5e1] mx-1 opacity-60" />
-        <ToolbarButton ariaLabel="上移当前题目" disabled={!selectedBlock || selectedIndex === 0 || isEditingDisabled} title="上移" onClick={() => selectedBlock && moveBlock(selectedBlock.id, moveUpTargetId)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m18 15-6-6-6 6"/></svg>} />
-        <ToolbarButton ariaLabel="下移当前题目" disabled={!selectedBlock || selectedIndex === -1 || selectedIndex === blocks.length - 1 || isEditingDisabled} title="下移" onClick={() => selectedBlock && moveBlock(selectedBlock.id, moveDownTargetId)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>} />
-        <div className="w-px h-4 bg-[#cbd5e1] mx-1 opacity-60" />
-        <ToolbarButton ariaLabel="删除当前题目" className="text-[#b42318] hover:bg-[#fef2f2]" disabled={!selectedBlock || isEditingDisabled} title="删除" onClick={() => selectedBlock && removeBlock(selectedBlock.id)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>} />
+      <div className="editor-toolbar-cluster shrink-0 flex items-center gap-0.5 lg:gap-1 max-w-full overflow-x-auto">
+        <ToolbarButton ariaLabel="撤销" className="!px-1.5 lg:!px-2.5" disabled={!canUndo || isEditingDisabled} title="撤销" onClick={undo} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>} />
+        <ToolbarButton ariaLabel="重做" className="!px-1.5 lg:!px-2.5" disabled={!canRedo || isEditingDisabled} title="重做" onClick={redo} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>} />
+        <div className="w-px h-4 bg-[#cbd5e1] mx-0.5 lg:mx-1 opacity-60 shrink-0" />
+        <ToolbarButton ariaLabel="复制当前题目" className="!px-1.5 lg:!px-2.5" disabled={!selectedBlock || isEditingDisabled} title="复制" onClick={() => selectedBlock && duplicateBlock(selectedBlock.id)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>} />
+        <div className="w-px h-4 bg-[#cbd5e1] mx-0.5 lg:mx-1 opacity-60 shrink-0" />
+        <ToolbarButton ariaLabel="上移当前题目" className="!px-1.5 lg:!px-2.5" disabled={!selectedBlock || selectedIndex === 0 || isEditingDisabled} title="上移" onClick={() => selectedBlock && moveBlock(selectedBlock.id, moveUpTargetId)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m18 15-6-6-6 6"/></svg>} />
+        <ToolbarButton ariaLabel="下移当前题目" className="!px-1.5 lg:!px-2.5" disabled={!selectedBlock || selectedIndex === -1 || selectedIndex === blocks.length - 1 || isEditingDisabled} title="下移" onClick={() => selectedBlock && moveBlock(selectedBlock.id, moveDownTargetId)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>} />
+        <div className="w-px h-4 bg-[#cbd5e1] mx-0.5 lg:mx-1 opacity-60 shrink-0" />
+        <ToolbarButton ariaLabel="删除当前题目" className="!px-1.5 lg:!px-2.5 text-[#b42318] hover:bg-[#fef2f2]" disabled={!selectedBlock || isEditingDisabled} title="删除" onClick={() => selectedBlock && removeBlock(selectedBlock.id)} icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>} />
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-3 shrink-0">
@@ -248,9 +250,14 @@ export function EditorTopBar({
           </button>
         )}
         {publishState?.publishedVersion ? (
-          <button aria-label="复制分享链接" className="ui-btn ui-btn-secondary" onClick={handleCopyShareLink} type="button">
-            复制链接
-          </button>
+          <>
+            <button aria-label="复制分享链接" className="ui-btn ui-btn-secondary" onClick={handleCopyShareLink} type="button">
+              复制链接
+            </button>
+            <button aria-label="二维码" className="ui-btn ui-btn-secondary" onClick={() => setIsQrModalOpen(true)} type="button">
+              二维码
+            </button>
+          </>
         ) : null}
         {sampleReadOnly ? (
           <button
@@ -279,6 +286,12 @@ export function EditorTopBar({
           {copyMessage || toastMessage}
         </div>
       ) : null}
+      <ShareQrModal
+        onClose={() => setIsQrModalOpen(false)}
+        open={isQrModalOpen && Boolean(fillUrl)}
+        title={surveyTitle}
+        url={fillUrl ?? ''}
+      />
     </header>
   );
 }

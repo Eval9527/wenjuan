@@ -214,6 +214,7 @@ export default async function SurveysPage({
                   </div>
                   <div className="shrink-0">
                     <HomeSurveyActions
+                      closed={Boolean(survey.closedAt)}
                       isSample={Boolean(survey.isSample)}
                       published={Boolean(survey.publishedVersion)}
                       responseCount={survey.responseCount}

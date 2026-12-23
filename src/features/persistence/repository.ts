@@ -15,6 +15,7 @@ export type PublishedSurveyRecord = {
   version: number;
   document: SurveyDocument;
   publishedAt: string;
+  closedAt?: string | null;
 };
 
 export type SurveyListItem = {
@@ -24,9 +25,22 @@ export type SurveyListItem = {
   updatedAt: string;
   publishedVersion: number | null;
   publishedAt: string | null;
+  closedAt?: string | null;
   responseCount: number;
   isSample?: boolean;
 };
+
+export const SURVEY_CLOSED_CODE = 'SURVEY_CLOSED';
+export const SURVEY_CLOSED_MESSAGE = '这份问卷已停止收集，暂不再接收新答卷。';
+
+export class SurveyCollectionClosedError extends Error {
+  readonly code = SURVEY_CLOSED_CODE;
+
+  constructor(message = SURVEY_CLOSED_MESSAGE) {
+    super(message);
+    this.name = 'SurveyCollectionClosedError';
+  }
+}
 
 function createShortSurveyId() {
   return `wj-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
@@ -152,9 +166,10 @@ export async function getPublishedSurvey(surveyId: string): Promise<PublishedSur
     published_version: number | null;
     published_document: SurveyDocument | null;
     published_at: Date | string | null;
+    closed_at: Date | string | null;
   }>(
     `
-      select survey_id, published_version, published_document, published_at
+      select survey_id, published_version, published_document, published_at, closed_at
       from wenjuan_surveys
       where survey_id = $1
       limit 1
@@ -171,7 +186,8 @@ export async function getPublishedSurvey(surveyId: string): Promise<PublishedSur
     surveyId: row.survey_id,
     version: row.published_version,
     document: row.published_document,
-    publishedAt: toIsoString(row.published_at)
+    publishedAt: toIsoString(row.published_at),
+    closedAt: row.closed_at ? toIsoString(row.closed_at) : null
   };
 }
 
@@ -252,6 +268,57 @@ export async function duplicateSurvey(
   });
 }
 
+export async function deleteSurvey(surveyId: string): Promise<boolean> {
+  await ensureSqlSchema();
+
+  const result = await sql<{ survey_id: string }>(
+    `
+      delete from wenjuan_surveys
+      where survey_id = $1
+      returning survey_id
+    `,
+    [surveyId]
+  );
+
+  return (result.rowCount ?? result.rows.length) > 0;
+}
+
+export async function setSurveyCollectionClosed(
+  surveyId: string,
+  closed: boolean
+): Promise<{ surveyId: string; closedAt: string | null } | null> {
+  await ensureSqlSchema();
+
+  const result = await sql<{ survey_id: string; closed_at: Date | string | null }>(
+    closed
+      ? `
+          update wenjuan_surveys
+          set closed_at = now()
+          where survey_id = $1
+            and published_version is not null
+          returning survey_id, closed_at
+        `
+      : `
+          update wenjuan_surveys
+          set closed_at = null
+          where survey_id = $1
+            and published_version is not null
+          returning survey_id, closed_at
+        `,
+    [surveyId]
+  );
+  const row = result.rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    surveyId: row.survey_id,
+    closedAt: row.closed_at ? toIsoString(row.closed_at) : null
+  };
+}
+
 export async function submitSurveyResponse(
   surveyId: string,
   answers: Record<string, SurveyResponseValue>
@@ -261,6 +328,10 @@ export async function submitSurveyResponse(
   const published = await getPublishedSurvey(surveyId);
   if (!published) {
     throw new Error('Published survey not found');
+  }
+
+  if (published.closedAt) {
+    throw new SurveyCollectionClosedError();
   }
 
   const response: SurveyResponseRecord = {
@@ -360,6 +431,7 @@ export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}
     updated_at: Date | string;
     published_version: number | null;
     published_at: Date | string | null;
+    closed_at: Date | string | null;
     response_count: string | number;
   }>(
     `
@@ -370,11 +442,12 @@ export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}
       surveys.updated_at,
       surveys.published_version,
       surveys.published_at,
+      surveys.closed_at,
       count(responses.response_id) as response_count
     from wenjuan_surveys surveys
     left join wenjuan_responses responses on responses.survey_id = surveys.survey_id
     where ($1::text is null or surveys.owner_visitor_id = $1)
-    group by surveys.survey_id, surveys.title, surveys.current_version, surveys.updated_at, surveys.published_version, surveys.published_at
+    group by surveys.survey_id, surveys.title, surveys.current_version, surveys.updated_at, surveys.published_version, surveys.published_at, surveys.closed_at
     order by surveys.updated_at desc
   `,
     [options.ownerVisitorId ?? null]
@@ -387,6 +460,7 @@ export async function listSurveyDrafts(options: { ownerVisitorId?: string } = {}
     updatedAt: toIsoString(row.updated_at),
     publishedVersion: row.published_version,
     publishedAt: row.published_at ? toIsoString(row.published_at) : null,
+    closedAt: row.closed_at ? toIsoString(row.closed_at) : null,
     responseCount: Number(row.response_count)
   }));
 }
