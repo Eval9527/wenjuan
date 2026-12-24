@@ -121,9 +121,15 @@ export async function assertAiQuota({ store, ipHash, now = new Date() }: { store
   const config = getDemoModeConfig();
   if (!config.enabled) return;
 
-  const used = await store.countEvents({ type: 'ai', ipHash, since: startOfUtcDay(now) });
+  const since = startOfUtcDay(now);
+  const used = await store.countEvents({ type: 'ai', ipHash, since });
   if (used >= config.aiDailyLimitPerIp) {
     throw new DemoQuotaExceededError('AI_DAILY_LIMIT', '演示站今日 AI 额度已用完，请明天再试，或克隆项目本地配置自己的模型。');
+  }
+
+  const globalUsed = await store.countEvents({ type: 'ai', since });
+  if (globalUsed >= config.aiDailyLimitGlobal) {
+    throw new DemoQuotaExceededError('AI_DAILY_LIMIT', '演示站今日全站 AI 总额度已用完，请明天再试，或克隆项目本地配置自己的模型。');
   }
 }
 

@@ -87,6 +87,11 @@ export async function POST(request: Request) {
   try {
     if (demoContext) {
       await assertAiQuota({ store: demoContext.store, ipHash: demoContext.ipHash });
+      await recordAiUsage({
+        store: demoContext.store,
+        visitorId: demoContext.visitorId,
+        ipHash: demoContext.ipHash
+      });
     }
   } catch (error) {
     if (error instanceof DemoQuotaExceededError && error.code === 'AI_DAILY_LIMIT') {
@@ -116,14 +121,6 @@ export async function POST(request: Request) {
       modelSelection,
       signal: request.signal
     });
-
-    if (insights.source === 'ai' && demoContext) {
-      await recordAiUsage({
-        store: demoContext.store,
-        visitorId: demoContext.visitorId,
-        ipHash: demoContext.ipHash
-      });
-    }
 
     return jsonWithDemoContext(aiSurveyInsightsSchema.parse(insights), undefined, demoContext);
   } catch (error) {

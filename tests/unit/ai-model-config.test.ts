@@ -38,51 +38,31 @@ function setCatalog(catalog: AiModelCatalog) {
 }
 
 describe('ai model config', () => {
-  it('orders high-quota free models across Google and BigModel providers', () => {
+  it('loads the Magpie gateway model only when both baseUrlEnv and apiKeyEnv are configured', () => {
     setAiModelCatalogForTests(null);
 
+    expect(
+      getAiModelCandidates({
+        WENJUAN_AI_MAGPIE_API_KEY: 'magpie-key'
+      } as unknown as NodeJS.ProcessEnv)
+    ).toEqual([]);
+
     const candidates = getAiModelCandidates({
-      WENJUAN_AI_GOOGLE_API_KEY: 'google-key',
-      WENJUAN_AI_BIGMODEL_API_KEY: 'bigmodel-key'
+      WENJUAN_AI_MAGPIE_BASE_URL: 'https://gateway.example/v1/',
+      WENJUAN_AI_MAGPIE_API_KEY: 'magpie-key'
     } as unknown as NodeJS.ProcessEnv);
 
-    expect(aiModelCatalog).toHaveLength(3);
+    expect(aiModelCatalog).toHaveLength(1);
     expect(candidates).toMatchObject([
       {
-        id: 'google:gemini-3.1-flash-lite',
-        alias: 'Gemini 3.1 Flash-Lite',
-        providerAlias: 'Google AI',
-        api: 'google-generate-content',
-        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        model: 'gemini-3.1-flash-lite',
-        primary: true
-      },
-      {
-        id: 'bigmodel:glm-4-flash-250414',
-        alias: 'GLM-4-Flash-250414',
-        providerAlias: '智谱 AI',
+        id: 'magpie:group/wenjuan-free',
+        alias: 'Wenjuan AI',
+        providerAlias: 'AI 网关',
         api: 'openai-completions',
-        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-        model: 'glm-4-flash-250414',
-        primary: false
-      },
-      {
-        id: 'gemma:gemma-4-31b-it',
-        alias: 'Gemma 4 31B',
-        providerAlias: 'Google AI',
-        api: 'google-generate-content',
-        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        model: 'gemma-4-31b-it',
-        primary: false
-      },
-      {
-        id: 'gemma:gemma-4-26b-a4b-it',
-        alias: 'Gemma 4 26B',
-        providerAlias: 'Google AI',
-        api: 'google-generate-content',
-        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        model: 'gemma-4-26b-a4b-it',
-        primary: false
+        baseUrl: 'https://gateway.example/v1',
+        model: 'group/wenjuan-free',
+        primary: true,
+        toolCalling: true
       }
     ]);
   });

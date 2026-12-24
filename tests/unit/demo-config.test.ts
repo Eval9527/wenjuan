@@ -7,6 +7,7 @@ const DEMO_ENV_KEYS = [
   'WENJUAN_DEMO_MAX_SURVEYS_PER_VISITOR',
   'WENJUAN_DEMO_MAX_RESPONSES_PER_SURVEY',
   'WENJUAN_DEMO_AI_DAILY_LIMIT_PER_IP',
+  'WENJUAN_DEMO_AI_DAILY_LIMIT_GLOBAL',
   'WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP',
   'WENJUAN_DEMO_DATA_TTL_DAYS',
   'WENJUAN_DEMO_DB_USAGE_CLEANUP_THRESHOLD',
@@ -29,6 +30,7 @@ describe('demo mode config', () => {
       maxSurveysPerVisitor: 5,
       maxResponsesPerSurvey: 50,
       aiDailyLimitPerIp: 10,
+      aiDailyLimitGlobal: 200,
       submitHourlyLimitPerIp: 20,
       dataTtlDays: 7,
       dbUsageCleanupThreshold: 0.9,
@@ -46,6 +48,7 @@ describe('demo mode config', () => {
     process.env.WENJUAN_DEMO_MAX_SURVEYS_PER_VISITOR = '3';
     process.env.WENJUAN_DEMO_MAX_RESPONSES_PER_SURVEY = '12';
     process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_PER_IP = '4';
+    process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_GLOBAL = '120';
     process.env.WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP = '8';
     process.env.WENJUAN_DEMO_DATA_TTL_DAYS = '2';
     process.env.WENJUAN_DEMO_DB_USAGE_CLEANUP_THRESHOLD = '0.75';
@@ -59,6 +62,7 @@ describe('demo mode config', () => {
       maxSurveysPerVisitor: 3,
       maxResponsesPerSurvey: 12,
       aiDailyLimitPerIp: 4,
+      aiDailyLimitGlobal: 120,
       submitHourlyLimitPerIp: 8,
       dataTtlDays: 2,
       dbUsageCleanupThreshold: 0.75,

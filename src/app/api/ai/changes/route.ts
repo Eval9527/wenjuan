@@ -24,6 +24,7 @@ const AUTO_MODEL_TIMEOUT_MS = 30_000;
 const SINGLE_MODEL_TIMEOUT_MS = 60_000;
 const AUTO_MAX_MODEL_SWITCHES = 3;
 const MAX_HISTORY_TURNS = 8;
+const MAX_PROMPT_LENGTH = 1_000;
 const conversationHistorySchema = z.array(aiConversationTurnSchema);
 const referencesSchema = z.array(aiReferencedBlockSchema).max(10).optional();
 
@@ -233,6 +234,13 @@ export async function POST(request: Request) {
   const demoContext = await getDemoRequestContext(request);
   const body = await request.json();
   const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return jsonWithDemoContext(
+      { error: `AI 指令过长，请精简到 ${MAX_PROMPT_LENGTH} 字以内。` },
+      { status: 400 },
+      demoContext
+    );
+  }
   const currentDocument: SurveyDocument = surveyDocumentSchema.parse(body.currentDocument);
   const modelSelection = parseModelSelection(body);
   const history = parseHistory(body);
@@ -251,6 +259,11 @@ export async function POST(request: Request) {
     try {
       if (demoContext) {
         await assertAiQuota({ store: demoContext.store, ipHash: demoContext.ipHash });
+        await recordAiUsage({
+          store: demoContext.store,
+          visitorId: demoContext.visitorId,
+          ipHash: demoContext.ipHash
+        });
       }
     } catch (error) {
       if (error instanceof DemoQuotaExceededError && error.code === 'AI_DAILY_LIMIT') {
@@ -269,14 +282,6 @@ export async function POST(request: Request) {
       signal: request.signal,
       onEvent
     }, modelSelection);
-
-    if (changeSet.source !== 'builtin' && demoContext) {
-      await recordAiUsage({
-        store: demoContext.store,
-        visitorId: demoContext.visitorId,
-        ipHash: demoContext.ipHash
-      });
-    }
 
     return changeSet;
   }

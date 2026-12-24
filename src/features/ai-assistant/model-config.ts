@@ -75,7 +75,7 @@ export function getAiModelCandidates(env: NodeJS.ProcessEnv = process.env): AiMo
       return [];
     }
 
-    const baseUrl = provider.baseUrl?.trim() || (provider.baseUrlEnv ? env[provider.baseUrlEnv]?.trim() : '');
+    const baseUrl = (provider.baseUrlEnv ? env[provider.baseUrlEnv]?.trim() : '') || provider.baseUrl?.trim() || '';
     if (!baseUrl) {
       return [];
     }

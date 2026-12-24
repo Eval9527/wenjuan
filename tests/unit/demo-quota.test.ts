@@ -16,6 +16,7 @@ describe('demo quota policy', () => {
   beforeEach(() => {
     process.env.WENJUAN_DEMO_MODE = 'true';
     process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_PER_IP = '1';
+    process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_GLOBAL = '10';
     process.env.WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP = '1';
     process.env.WENJUAN_DEMO_MAX_SURVEYS_PER_VISITOR = '1';
   });
@@ -23,6 +24,7 @@ describe('demo quota policy', () => {
   afterEach(() => {
     delete process.env.WENJUAN_DEMO_MODE;
     delete process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_PER_IP;
+    delete process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_GLOBAL;
     delete process.env.WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP;
     delete process.env.WENJUAN_DEMO_MAX_SURVEYS_PER_VISITOR;
   });
@@ -36,6 +38,19 @@ describe('demo quota policy', () => {
       code: 'AI_DAILY_LIMIT',
       status: 429,
       userMessage: '演示站今日 AI 额度已用完，请明天再试，或克隆项目本地配置自己的模型。'
+    } satisfies Partial<DemoQuotaExceededError>);
+  });
+
+  it('enforces global daily AI usage across distinct IPs', async () => {
+    process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_PER_IP = '5';
+    process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_GLOBAL = '2';
+    const store = createMemoryDemoUsageStore();
+    await recordAiUsage({ store, ipHash: 'ip_1', visitorId: 'vis_1', now });
+    await recordAiUsage({ store, ipHash: 'ip_2', visitorId: 'vis_2', now });
+
+    await expect(assertAiQuota({ store, ipHash: 'ip_3', now })).rejects.toMatchObject({
+      code: 'AI_DAILY_LIMIT',
+      status: 429
     } satisfies Partial<DemoQuotaExceededError>);
   });
 

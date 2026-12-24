@@ -3,6 +3,7 @@ export type DemoModeConfig = {
   maxSurveysPerVisitor: number;
   maxResponsesPerSurvey: number;
   aiDailyLimitPerIp: number;
+  aiDailyLimitGlobal: number;
   submitHourlyLimitPerIp: number;
   dataTtlDays: number;
   dbUsageCleanupThreshold: number;
@@ -37,6 +38,7 @@ export function getDemoModeConfig(): DemoModeConfig {
     maxSurveysPerVisitor: parsePositiveInteger(process.env.WENJUAN_DEMO_MAX_SURVEYS_PER_VISITOR, 5),
     maxResponsesPerSurvey: parsePositiveInteger(process.env.WENJUAN_DEMO_MAX_RESPONSES_PER_SURVEY, 50),
     aiDailyLimitPerIp: parsePositiveInteger(process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_PER_IP, 10),
+    aiDailyLimitGlobal: parsePositiveInteger(process.env.WENJUAN_DEMO_AI_DAILY_LIMIT_GLOBAL, 200),
     submitHourlyLimitPerIp: parsePositiveInteger(process.env.WENJUAN_DEMO_SUBMIT_HOURLY_LIMIT_PER_IP, 20),
     dataTtlDays: parsePositiveInteger(process.env.WENJUAN_DEMO_DATA_TTL_DAYS, 7),
     dbUsageCleanupThreshold: parseRatio(process.env.WENJUAN_DEMO_DB_USAGE_CLEANUP_THRESHOLD, 0.9),

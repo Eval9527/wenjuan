@@ -11,6 +11,11 @@ function getIpHashSecret() {
 }
 
 export function getClientIp(request: Request) {
+  const vercelForwardedFor = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  if (vercelForwardedFor) {
+    return vercelForwardedFor;
+  }
+
   const cloudflareIp = request.headers.get('cf-connecting-ip')?.trim();
   if (cloudflareIp) {
     return cloudflareIp;

@@ -39,9 +39,12 @@ export async function generateMetadata({
     };
   }
 
+  const demoEnabled = getDemoModeConfig().enabled;
+
   return {
     title: `${publishedSurvey.document.title}｜填写问卷`,
     description: publishedSurvey.document.description || `填写「${publishedSurvey.document.title}」问卷。`,
+    ...(demoEnabled ? { robots: { index: false, follow: false } } : {}),
     alternates: { canonical: `/f/${surveyId}` },
     openGraph: {
       title: `${publishedSurvey.document.title}｜填写问卷`,
