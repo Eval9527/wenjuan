@@ -297,7 +297,8 @@ export function AiAssistantPanel({
   readOnly = false,
   readOnlyMessage = '当前问卷已经收集到答卷，AI 改卷能力暂时关闭，避免直接覆盖已在收集中的版本。',
   isGenerating = false,
-  onGenerationStateChange
+  onGenerationStateChange,
+  onNotify
 }: {
   initialPrompt?: string;
   externalPrompt?: { id: number; prompt: string; focusBlockId?: string } | null;
@@ -306,6 +307,7 @@ export function AiAssistantPanel({
   readOnlyMessage?: string;
   isGenerating?: boolean;
   onGenerationStateChange?: (isGenerating: boolean) => void;
+  onNotify?: (message: string) => void;
 }) {
   const survey = useEditorStore((state) => state.survey);
   const pendingChangeSet = useEditorStore((state) => state.pendingChangeSet);
@@ -323,6 +325,7 @@ export function AiAssistantPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'info' | 'warning'>('info');
   const [liveOperations, setLiveOperations] = useState<string[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -522,6 +525,15 @@ export function AiAssistantPanel({
         onRestart: () => setLiveOperations([])
       });
       setNotice(payload.notice ?? null);
+      setNoticeTone(payload.source === 'builtin' ? 'warning' : 'info');
+      if (payload.notice) {
+        const toastText = payload.source === 'builtin'
+          ? payload.notice.includes('限制')
+            ? 'AI 已达演示站上限，已切换为内置生成器'
+            : '当前未配置 AI，已使用内置生成器'
+          : 'AI 已自动忽略部分无效修改';
+        onNotify?.(toastText);
+      }
       const trimmedPrompt = nextPrompt.trim();
       if (trimmedPrompt && payload.summary.trim()) {
         setConversationHistory((current) => [
@@ -540,13 +552,15 @@ export function AiAssistantPanel({
         clearEditorUrlParams(['aiPrompt']);
       }
     } catch (requestError) {
-      setError(
-        isAbortError(requestError)
-          ? AI_GENERATION_ABORTED_MESSAGE
-          : requestError instanceof AiRequestError
-            ? requestError.message
-            : AI_GENERATION_ERROR_MESSAGE
-      );
+      const nextError = isAbortError(requestError)
+        ? AI_GENERATION_ABORTED_MESSAGE
+        : requestError instanceof AiRequestError
+          ? requestError.message
+          : AI_GENERATION_ERROR_MESSAGE;
+      setError(nextError);
+      if (!isAbortError(requestError)) {
+        onNotify?.('AI 生成失败，请查看右侧提示或稍后重试');
+      }
     } finally {
       if (abortControllerRef.current === abortController) {
         abortControllerRef.current = null;
@@ -801,9 +815,25 @@ export function AiAssistantPanel({
       ) : null}
 
       {error ? <p className="m-0 rounded-xl border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-sm text-[#b42318]">{error}</p> : null}
-      {notice ? (
-        <div className="ui-panel-soft border-[#c7d2fe] bg-[#eef2ff]/60 p-3 text-sm leading-6 text-[#4338ca]">
-          {notice}
+      {notice && !pendingChangeSet ? (
+        <div
+          className={
+            noticeTone === 'warning'
+              ? 'ui-panel-soft flex items-start justify-between gap-2 border-[#fed7aa] bg-[#fff7ed] p-3 text-sm leading-6 text-[#9a3412]'
+              : 'ui-panel-soft flex items-start justify-between gap-2 border-[#c7d2fe] bg-[#eef2ff]/60 p-3 text-sm leading-6 text-[#4338ca]'
+          }
+          data-testid="ai-panel-notice"
+          role="status"
+        >
+          <span>{notice}</span>
+          <button
+            aria-label="关闭提示"
+            className="shrink-0 rounded px-1 text-current opacity-60 transition-opacity hover:opacity-100"
+            onClick={() => setNotice(null)}
+            type="button"
+          >
+            ×
+          </button>
         </div>
       ) : null}
       {pendingChangeSet ? (

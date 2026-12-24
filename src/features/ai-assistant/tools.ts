@@ -240,38 +240,38 @@ export function buildToolUserPrompt(
 const optionsSchema = z.array(z.union([z.string(), z.object({ text: z.string() })])).optional();
 
 const fieldsSchema = z.object({
-  label: z.string().optional(),
-  content: z.string().optional(),
-  level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional().catch(undefined),
-  align: z.enum(['left', 'center', 'right']).optional(),
-  description: z.string().optional(),
-  required: z.boolean().optional(),
-  placeholder: z.string().optional(),
-  maxRating: maxRatingSchema.optional(),
-  min: z.number().finite().optional(),
-  max: z.number().finite().optional(),
-  unit: z.string().optional(),
-  minLabel: z.string().optional(),
-  maxLabel: z.string().optional(),
+  label: z.string().nullish(),
+  content: z.string().nullish(),
+  level: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullish().catch(undefined),
+  align: z.enum(['left', 'center', 'right']).nullish(),
+  description: z.string().nullish(),
+  required: z.boolean().nullish(),
+  placeholder: z.string().nullish(),
+  maxRating: maxRatingSchema.nullish(),
+  min: z.number().finite().nullish(),
+  max: z.number().finite().nullish(),
+  unit: z.string().nullish(),
+  minLabel: z.string().nullish(),
+  maxLabel: z.string().nullish(),
   visibleWhen: visibilityConditionSchema.nullish(),
-  options: optionsSchema
+  options: optionsSchema.nullish()
 });
 
 const positionSchema = z.object({
-  afterBlockId: z.string().optional(),
-  beforeBlockId: z.string().optional(),
-  position: z.enum(['start', 'end', 'beforeBlockId', 'afterBlockId']).optional()
+  afterBlockId: z.string().nullish(),
+  beforeBlockId: z.string().nullish(),
+  position: z.enum(['start', 'end', 'beforeBlockId', 'afterBlockId']).nullish()
 });
 
 const toolArgSchemas = {
-  add_block: fieldsSchema.merge(positionSchema).extend({ id: z.string().optional(), type: z.enum(BLOCK_TYPES) }),
+  add_block: fieldsSchema.merge(positionSchema).extend({ id: z.string().nullish(), type: z.enum(BLOCK_TYPES) }),
   update_block: fieldsSchema.extend({ blockId: z.string().min(1) }),
   move_block: positionSchema.extend({ blockId: z.string().min(1) }),
   remove_block: z.object({ blockId: z.string().min(1) }),
   update_survey: z.object({
-    title: z.string().optional(),
-    description: z.string().optional(),
-    submitLabel: z.string().optional()
+    title: z.string().nullish(),
+    description: z.string().nullish(),
+    submitLabel: z.string().nullish()
   })
 };
 
@@ -281,7 +281,7 @@ function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
 }
 
-function text(value: string | undefined) {
+function text(value: string | null | undefined) {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
 }
@@ -304,40 +304,40 @@ function buildNewBlock(id: string, args: z.infer<typeof toolArgSchemas.add_block
   return getBlockDefinition(args.type).ai.build(id, {
     label: text(args.label),
     content: text(args.content),
-    level: args.level,
-    align: args.align,
+    level: args.level ?? undefined,
+    align: args.align ?? undefined,
     description: text(args.description),
-    required: args.required,
+    required: args.required ?? undefined,
     placeholder: text(args.placeholder),
-    maxRating: args.maxRating,
-    min: args.min,
-    max: args.max,
+    maxRating: args.maxRating ?? undefined,
+    min: args.min ?? undefined,
+    max: args.max ?? undefined,
     unit: text(args.unit),
     minLabel: text(args.minLabel),
     maxLabel: text(args.maxLabel),
     visibleWhen: args.visibleWhen ?? undefined,
-    options: buildOptions(args.options)
+    options: buildOptions(args.options ?? undefined)
   });
 }
 
 function buildChanges(block: SurveyBlock, args: Fields) {
   const changes: Record<string, unknown> = {};
 
-  if (args.label !== undefined) changes.label = args.label.trim();
-  if (args.content !== undefined) changes.content = args.content.trim();
-  if (args.level !== undefined) changes.level = args.level;
-  if (args.align !== undefined) changes.align = args.align;
+  if (args.label != null) changes.label = args.label.trim();
+  if (args.content != null) changes.content = args.content.trim();
+  if (args.level != null) changes.level = args.level;
+  if (args.align != null) changes.align = args.align;
   if (args.description !== undefined) changes.description = text(args.description) ?? null;
   if (args.placeholder !== undefined) changes.placeholder = text(args.placeholder) ?? null;
-  if (args.maxRating !== undefined) changes.maxRating = args.maxRating;
-  if (args.min !== undefined) changes.min = args.min;
-  if (args.max !== undefined) changes.max = args.max;
+  if (args.maxRating != null) changes.maxRating = args.maxRating;
+  if (args.min != null) changes.min = args.min;
+  if (args.max != null) changes.max = args.max;
   if (args.unit !== undefined) changes.unit = text(args.unit) ?? null;
   if (args.minLabel !== undefined) changes.minLabel = text(args.minLabel) ?? null;
   if (args.maxLabel !== undefined) changes.maxLabel = text(args.maxLabel) ?? null;
   if (args.visibleWhen !== undefined) changes.visibleWhen = args.visibleWhen;
-  if (args.required !== undefined) changes.required = args.required ? true : null;
-  if (args.options !== undefined) {
+  if (args.required != null) changes.required = args.required ? true : null;
+  if (args.options != null) {
     changes.options = buildOptions(args.options, 'options' in block ? block.options : []);
   }
 

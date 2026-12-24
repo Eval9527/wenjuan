@@ -302,7 +302,41 @@ export function AiChangePreview({ changeSet, currentDocument, onApply, onDiscard
   return (
     <section className="ai-change-preview">
       <div className="ai-change-preview__header">
-        <h2 className="m-0 text-[18px] font-bold text-[#0f172a]" id="ai-change-preview-title">AI 修改预览</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="m-0 text-[18px] font-bold text-[#0f172a]" id="ai-change-preview-title">AI 修改预览</h2>
+          {changeSet.source === 'builtin' ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#fed7aa] bg-[#fff7ed] px-2.5 py-0.5 text-[12px] font-medium text-[#9a3412]">
+              内置生成器降级
+            </span>
+          ) : null}
+        </div>
+        {changeSet.notice ? (
+          <div
+            className={
+              changeSet.source === 'builtin'
+                ? 'flex items-start gap-2 rounded-xl border border-[#fed7aa] bg-[#fff7ed] px-3.5 py-2.5 text-[13px] leading-5 text-[#9a3412]'
+                : 'flex items-start gap-2 rounded-xl border border-[#c7d2fe] bg-[#eef2ff]/70 px-3.5 py-2.5 text-[13px] leading-5 text-[#3730a3]'
+            }
+            data-testid="ai-preview-notice"
+            role="status"
+          >
+            <svg
+              aria-hidden="true"
+              className="mt-0.5 h-4 w-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              viewBox="0 0 24 24"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" x2="12" y1="8" y2="12" />
+              <line x1="12" x2="12.01" y1="16" y2="16" />
+            </svg>
+            <span>{changeSet.notice}</span>
+          </div>
+        ) : null}
         <strong className="text-[14px] text-[#334155]">{changeSet.summary}</strong>
         <div className="text-[13px] text-[#64748b]">用户意图：{changeSet.userIntent}</div>
         <div className="text-[13px] text-[#64748b]">建议操作数：{changeSet.operations.length}</div>

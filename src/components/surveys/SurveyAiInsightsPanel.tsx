@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { aiSurveyInsightsSchema, type AiSurveyInsights } from '@/features/ai-assistant/response-insights';
 
 const DEFAULT_ERROR_MESSAGE = 'AI 暂时没能生成答卷洞察，请稍后重试。';
@@ -22,7 +22,25 @@ export function SurveyAiInsightsPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [activeStage, setActiveStage] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasResponses = responseCount > 0;
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+  }
 
   useEffect(() => {
     if (!isLoading) {
@@ -73,6 +91,9 @@ export function SurveyAiInsightsPanel({
       }
 
       setInsights(parsed.data);
+      if (parsed.data.source === 'builtin' && parsed.data.notice) {
+        showToast('AI 额度受限，已自动切换为统计摘要洞察');
+      }
     } catch {
       setError(DEFAULT_ERROR_MESSAGE);
     } finally {
@@ -212,11 +233,40 @@ export function SurveyAiInsightsPanel({
         </p>
       ) : null}
 
+      {toast ? (
+        <div className="editor-toast" data-testid="insights-toast" role="status">
+          {toast}
+        </div>
+      ) : null}
+
       {insights ? (
         <div className="flex flex-col gap-5">
           {insights.notice ? (
-            <div className="rounded-xl border border-[#4f46e5]/20 bg-[#4f46e5]/[0.04] px-4 py-3 text-sm leading-6 text-[#3730a3]">
-              {insights.notice}
+            <div
+              className={
+                insights.source === 'builtin'
+                  ? 'flex items-start gap-2 rounded-xl border border-[#fed7aa] bg-[#fff7ed] px-4 py-3 text-sm leading-6 text-[#9a3412]'
+                  : 'rounded-xl border border-[#4f46e5]/20 bg-[#4f46e5]/[0.04] px-4 py-3 text-sm leading-6 text-[#3730a3]'
+              }
+              role="status"
+            >
+              {insights.source === 'builtin' ? (
+                <svg
+                  aria-hidden="true"
+                  className="mt-1 h-4 w-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" x2="12" y1="8" y2="12" />
+                  <line x1="12" x2="12.01" y1="16" y2="16" />
+                </svg>
+              ) : null}
+              <span>{insights.notice}</span>
             </div>
           ) : null}
 

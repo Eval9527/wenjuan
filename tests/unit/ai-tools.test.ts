@@ -197,6 +197,35 @@ describe('tool call interpreter', () => {
     expect(interpreter.interpret({ name: 'remove_block', args: { blockId: 'company' } }).ok).toBe(false);
   });
 
+  it('accepts null values for optional fields emitted by OpenAI-compatible models', () => {
+    const interpreter = createToolCallInterpreter(baseDocument());
+
+    const added = interpreter.interpret({
+      name: 'add_block',
+      args: {
+        id: null,
+        type: 'input',
+        label: '联系方式',
+        description: null,
+        placeholder: null,
+        required: null,
+        options: null,
+        position: null,
+        beforeBlockId: null,
+        afterBlockId: 'name'
+      }
+    });
+    const updated = interpreter.interpret({
+      name: 'update_survey',
+      args: { title: '新版活动报名表', description: null, submitText: null }
+    });
+
+    expect(added.ok).toBe(true);
+    expect(updated.ok).toBe(true);
+    expect(interpreter.document.title).toBe('新版活动报名表');
+    expect(interpreter.document.blocks.map((block) => ('label' in block ? block.label : ''))).toContain('联系方式');
+  });
+
   it('declares every tool with an object parameter schema', () => {
     expect(surveyToolDefinitions.map((tool) => tool.name)).toEqual([
       'update_block',

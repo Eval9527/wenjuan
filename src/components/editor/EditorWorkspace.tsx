@@ -199,14 +199,14 @@ function WorkspaceEditor({
     };
   }, []);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, duration = TOAST_DURATION) => {
     setToastMessage(message);
 
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
     }
 
-    toastTimerRef.current = setTimeout(() => setToastMessage(''), TOAST_DURATION);
+    toastTimerRef.current = setTimeout(() => setToastMessage(''), duration);
   }, []);
 
   const saveLatestSurvey = useCallback(
@@ -315,6 +315,13 @@ function WorkspaceEditor({
     void saveLatestSurvey({ manual: true });
   }, [saveLatestSurvey]);
 
+  const handleAiNotify = useCallback(
+    (message: string) => {
+      showToast(message, 4500);
+    },
+    [showToast]
+  );
+
   const handlePublish = useCallback(async () => {
     setPublishState((current) => ({
       ...current,
@@ -371,6 +378,7 @@ function WorkspaceEditor({
       initialAiPrompt={initialAiPrompt}
       initialTemplateKey={initialTemplateKey}
       surveyId={surveyId}
+      onNotify={handleAiNotify}
       toastMessage={toastMessage}
     />
   );

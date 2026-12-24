@@ -74,6 +74,7 @@ export function EditorShell({
   onBack,
   onSurveyChange,
   toastMessage,
+  onNotify,
   sampleReadOnly = false
 }: {
   surveyId: string;
@@ -88,12 +89,15 @@ export function EditorShell({
   responseCount?: number;
   onSurveyChange?: (survey: SurveyDocument) => void;
   toastMessage?: string;
+  onNotify?: (message: string) => void;
   sampleReadOnly?: boolean;
 }) {
   const storeRef = useRef<ReturnType<typeof createEditorStore> | null>(null);
   const externalAiPromptSeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<'ai' | 'inspector'>('ai');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [localToast, setLocalToast] = useState('');
+  const localToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [externalAiPrompt, setExternalAiPrompt] = useState<{
     id: number;
     prompt: string;
@@ -101,6 +105,27 @@ export function EditorShell({
   } | null>(null);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditorInteractionLocked = isLocked || isAiGenerating;
+
+  useEffect(() => {
+    return () => {
+      if (localToastTimerRef.current) {
+        clearTimeout(localToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleNotify = useCallback((message: string) => {
+    if (onNotify) {
+      onNotify(message);
+      return;
+    }
+
+    setLocalToast(message);
+    if (localToastTimerRef.current) {
+      clearTimeout(localToastTimerRef.current);
+    }
+    localToastTimerRef.current = setTimeout(() => setLocalToast(''), 4200);
+  }, [onNotify]);
 
   const handleQuickAiPrompt = useCallback((prompt: string, focusBlockId?: string) => {
     if (isEditorInteractionLocked) {
@@ -225,6 +250,7 @@ export function EditorShell({
           isGenerating={isAiGenerating}
           onExternalPromptConsumed={handleExternalPromptConsumed}
           onGenerationStateChange={setIsAiGenerating}
+          onNotify={handleNotify}
           readOnly={isLocked}
           readOnlyMessage={
             sampleReadOnly ? '示例问卷为只读。复制为自己的问卷后，就可以让 AI 生成和修改。' : undefined
@@ -238,6 +264,7 @@ export function EditorShell({
     activeTab,
     externalAiPrompt,
     handleExternalPromptConsumed,
+    handleNotify,
     handleQuickAiPrompt,
     initialAiPrompt,
     isAiGenerating,
@@ -276,7 +303,7 @@ export function EditorShell({
           publishState={publishState}
           interactionLocked={isAiGenerating}
           surveyId={surveyId}
-          toastMessage={toastMessage}
+          toastMessage={toastMessage || localToast}
         />
         <div className="editor-main-area">
           <BlockPalette readOnly={isEditorInteractionLocked} lockReason={isAiGenerating ? 'ai-generating' : sampleReadOnly ? 'sample' : 'published'} />
