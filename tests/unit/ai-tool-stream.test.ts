@@ -111,7 +111,7 @@ describe('streamToolCalls', () => {
     ]);
     expect(url).toBe('https://ai.example/v1/chat/completions');
     expect(init.headers.Authorization).toBe('Bearer test-key');
-    expect(body).toMatchObject({ stream: true, model: 'test-model' });
+    expect(body).toMatchObject({ stream: true, model: 'test-model', tool_choice: 'required' });
     expect(body.messages.map((message: AiConversationTurn) => message.role)).toEqual(['system', 'user']);
     expect(body.tools[0]).toMatchObject({ type: 'function', function: { name: 'update_block' } });
   });

@@ -47,7 +47,7 @@ function buildRequest({ candidate, prompt, currentDocument, history, focusBlockI
         { role: 'user', content: user }
       ],
       tools: surveyToolDefinitions.map((definition) => ({ type: 'function', function: definition })),
-      tool_choice: 'auto'
+      tool_choice: 'required'
     }
   };
 }
