@@ -1,14 +1,52 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import SurveyDataPage from '@/app/surveys/[surveyId]/data/page';
+import { SurveyDataToolbar } from '@/components/surveys/SurveyDataActions';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import { publishSurveyDraft, saveSurveyDraft, submitSurveyResponse } from '@/features/persistence/repository';
 
+describe('SurveyDataToolbar', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('exports on demand, shows a retryable failure and downloads the returned blob', async () => {
+    const fetchCsv = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response('提交时间,姓名', { headers: { 'Content-Type': 'text/csv' } }));
+    const createObjectURL = vi.fn().mockReturnValue('blob:responses');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { rerender } = render(<SurveyDataToolbar surveyId="demo" documentTitle="活动" responseCount={0} />);
+    const button = screen.getByRole('button', { name: '导出 CSV' });
+    expect(button).toBeDisabled();
+    rerender(<SurveyDataToolbar surveyId="demo" documentTitle="活动" responseCount={2} />);
+    expect(fetchCsv).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(await screen.findByRole('alert')).toHaveTextContent('导出失败');
+    expect(button).toBeEnabled();
+    expect(click).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(fetchCsv).toHaveBeenCalledWith('/api/surveys/demo/responses/export');
+    expect(createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: 'text/csv' }));
+    expect(click.mock.contexts[0]).toMatchObject({ download: '活动-答卷数据.csv' });
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:responses');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(button).toBeEnabled();
+  });
+});
+
 describe('SurveyDataPage', () => {
   useSqlTestDatabase();
-
 
   it('renders visualized response data for every answerable question', async () => {
     const survey = {

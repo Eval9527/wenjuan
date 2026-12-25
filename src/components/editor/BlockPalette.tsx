@@ -22,7 +22,7 @@ import type { SurveyBlock } from '@/features/survey-schema/schema';
 import { BlockTypeIcon } from './BlockTypeIcon';
 import { PALETTE_BLOCK_DRAG_TYPE } from './editor-dnd';
 import { useEditorStore } from './editor-store-context';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // Palette groups in the order their first block type is declared.
 const groups = [...new Set(blockTypes.map((type) => blockDefinitions[type].palette.group))].map((title) => ({
@@ -32,17 +32,17 @@ const groups = [...new Set(blockTypes.map((type) => blockDefinitions[type].palet
     .map((type) => ({ type, label: blockDefinitions[type].name, ...blockDefinitions[type].palette }))
 }));
 
-function SortableOutlineItem({
+const SortableOutlineItem = memo(function SortableOutlineItem({
   block,
   index,
-  selectedBlockId,
+  isSelected,
   onSelect,
   readOnly,
   registerOutlineElement
 }: {
   block: SurveyBlock;
   index: number;
-  selectedBlockId: string | null;
+  isSelected: boolean;
   onSelect: (blockId: string) => void;
   readOnly: boolean;
   registerOutlineElement: (blockId: string, element: HTMLElement | null) => void;
@@ -57,13 +57,15 @@ function SortableOutlineItem({
     isDragging
   } = useSortable({ id: block.id, disabled: readOnly });
 
-  const isSelected = selectedBlockId === block.id;
   const displayLabel = getBlockDisplayText(block);
 
-  function setOutlineNode(node: HTMLDivElement | null) {
-    setNodeRef(node);
-    registerOutlineElement(block.id, node);
-  }
+  const setOutlineNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      setNodeRef(node);
+      registerOutlineElement(block.id, node);
+    },
+    [block.id, registerOutlineElement, setNodeRef]
+  );
 
   return (
     <div
@@ -109,7 +111,7 @@ function SortableOutlineItem({
       </button>
     </div>
   );
-}
+});
 
 export function BlockPalette({
   readOnly = false,
@@ -131,23 +133,24 @@ export function BlockPalette({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const sortableIds = useMemo(() => blocks.map((b) => b.id), [blocks]);
+
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    const blockIds = blocks.map((b) => b.id);
-    const resolution = resolveDragMove(blockIds, String(active.id), over ? String(over.id) : null);
+    const resolution = resolveDragMove(sortableIds, String(active.id), over ? String(over.id) : null);
     if (resolution.shouldMove && !readOnly) {
       moveBlock(String(active.id), resolution.targetBlockId);
     }
   }
 
-  function registerOutlineElement(blockId: string, element: HTMLElement | null) {
+  const registerOutlineElement = useCallback((blockId: string, element: HTMLElement | null) => {
     if (!element) {
       outlineElementRefs.current.delete(blockId);
       return;
     }
 
     outlineElementRefs.current.set(blockId, element);
-  }
+  }, []);
 
   useEffect(() => {
     if (activeTab !== 'layers' || !selectedBlockId) {
@@ -235,13 +238,13 @@ export function BlockPalette({
               <div className="text-sm text-[#94a3b8] text-center py-4">空空如也，快去添加组件吧</div>
             ) : (
               <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd} sensors={sensors}>
-                <SortableContext items={blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
+                <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
                   {blocks.map((block, index) => (
                     <SortableOutlineItem
                       key={block.id}
                       block={block}
                       index={index}
-                      selectedBlockId={selectedBlockId}
+                      isSelected={selectedBlockId === block.id}
                       onSelect={selectBlock}
                       readOnly={readOnly}
                       registerOutlineElement={registerOutlineElement}

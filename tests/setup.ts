@@ -6,10 +6,15 @@ vi.mock('next/link', () => ({
   default: ({
     children,
     href,
+    prefetch: _prefetch,
     ...props
   }: {
     children: React.ReactNode;
     href: string;
+    prefetch?: boolean;
     [key: string]: unknown;
-  }) => React.createElement('a', { ...props, href }, children)
+  }) => {
+    void _prefetch;
+    return React.createElement('a', { ...props, href }, children);
+  }
 }));

@@ -343,7 +343,48 @@ describe('EditorWorkspace', () => {
     expect(screen.getByText('草稿已保存 v2')).toHaveClass('editor-toast');
   });
 
-  it('publishes the latest draft from the editor workspace', async () => {
+  it('waits for a shared in-flight save before publishing, flushing any newer edits', async () => {
+    let finishSave!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishSave = resolve; });
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(Response.json({ version: 3 }))
+      .mockResolvedValueOnce(Response.json({ version: 3 }));
+    render(<EditorWorkspace surveyId="demo" initialData={{ status: 'missing' }} />);
+    const title = screen.getByLabelText('问卷标题');
+    fireEvent.change(title, { target: { value: '初稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存问卷' }));
+    fireEvent.change(title, { target: { value: '定稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '发布问卷' }));
+    expect(request).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishSave(Response.json({ version: 2 })));
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['PUT', 'PUT', 'POST']);
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body)).document.title).toBe('定稿');
+    expect(screen.getByText('发布成功')).toBeInTheDocument();
+  });
+
+  it('shares a first save with publish and allows a retry after a failed save', async () => {
+    let finishSave!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishSave = resolve; });
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(Response.json({ version: 1 }))
+      .mockResolvedValueOnce(Response.json({ version: 1 }));
+    render(<EditorWorkspace surveyId="demo" initialData={{ status: 'missing' }} />);
+    fireEvent.click(screen.getByRole('button', { name: '保存问卷' }));
+    const publish = screen.getByRole('button', { name: '发布问卷' });
+    fireEvent.click(publish);
+    await act(async () => finishSave(new Response(null, { status: 503 })));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(publish).toBeEnabled();
+
+    await act(async () => { fireEvent.click(publish); });
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['PUT', 'PUT', 'POST']);
+    expect(screen.getByText('发布成功')).toBeInTheDocument();
+  });
+
+  it('publishes an already saved draft without a redundant PUT', async () => {
     const replace = mockNavigation(new URL('/surveys', window.location.origin).href);
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
@@ -373,17 +414,6 @@ describe('EditorWorkspace', () => {
               }
             },
             published: null
-          }),
-          { status: 200 }
-        );
-      }
-
-      if (url === '/api/surveys/demo' && init?.method === 'PUT') {
-        return new Response(
-          JSON.stringify({
-            surveyId: 'demo',
-            version: 2,
-            savedAt: '2026-04-13T00:09:00.000Z'
           }),
           { status: 200 }
         );
@@ -437,36 +467,15 @@ describe('EditorWorkspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '发布问卷' }));
 
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([input, init]) =>
-            input === '/api/surveys/demo' &&
-            init &&
-            typeof init === 'object' &&
-            'method' in init &&
-            init.method === 'PUT'
-        )
-      ).toBe(true);
-      expect(
-        fetchMock.mock.calls.some(
-          ([input, init]) =>
-            input === '/api/surveys/demo/publish' &&
-            init &&
-            typeof init === 'object' &&
-            'method' in init &&
-            init.method === 'POST'
-        )
-      ).toBe(true);
-    });
-
-    expect(screen.getByText('发布成功')).toBeInTheDocument();
+    expect(await screen.findByText('发布成功')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST']);
+    expect(fetchMock).toHaveBeenCalledWith('/api/surveys/demo/publish', { method: 'POST' });
 
     await waitFor(
       () => {
         expect(replace).toHaveBeenCalledExactlyOnceWith('/surveys');
       },
-      { timeout: 2500 }
+      { timeout: 1200 }
     );
   });
 

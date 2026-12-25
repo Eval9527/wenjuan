@@ -7,7 +7,7 @@ import {
 } from '@/features/demo-mode/http';
 import { assertSurveyCreateQuota, recordSurveyCreateUsage } from '@/features/demo-mode/quota';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { createEmptySurvey } from '@/features/survey-schema/factories';
+import { createSurveyFromTemplate } from '@/features/survey-schema/templates';
 import { saveSurveyDraft } from '@/features/persistence/repository';
 
 function createShortSurveyId() {
@@ -53,7 +53,8 @@ export async function POST(request: Request) {
       });
     }
 
-    const document = createEmptySurvey({ id: surveyId });
+    const template = typeof body?.template === 'string' ? body.template.trim() : undefined;
+    const document = createSurveyFromTemplate({ id: surveyId, template });
     const saved = await saveSurveyDraft({
       surveyId,
       version: document.meta.version,

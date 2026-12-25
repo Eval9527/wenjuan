@@ -178,11 +178,15 @@ describe('demo sample surveys', () => {
 
     cookieValues.set(DEMO_VISITOR_COOKIE_NAME, buildSignedVisitorCookieValue('vis_reader'));
     const { default: SurveyDataPage } = await import('@/app/surveys/[surveyId]/data/page');
-    const html = renderToStaticMarkup(await resolveServerComponent(SurveyDataPage({ params: Promise.resolve({ surveyId: COLLECTING }) })));
+    const page = await resolveServerComponent(SurveyDataPage(paramsFor(COLLECTING)));
+    const html = renderToStaticMarkup(page);
+    const props = JSON.stringify(page);
 
     expect(api.status).toBe(200);
     expect(apiBody).not.toContain('不应公开的文本');
     expect(apiBody).not.toContain('示例答复');
+    expect(props).not.toContain('不应公开的文本');
+    expect(props).not.toContain('示例答复');
     expect(html).toContain('共 19 份答卷');
     expect(html).toContain('文本答复只统计数量');
     expect(html).not.toContain('不应公开的文本');

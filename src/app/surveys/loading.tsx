@@ -31,6 +31,7 @@ export default function SurveysLoading() {
               <Link
                 className="inline-flex h-9 items-center justify-center rounded-lg bg-[#141413] px-4 text-sm font-medium text-white transition-colors hover:bg-[#292927]"
                 href="/new"
+                prefetch={false}
               >
                 新建问卷
               </Link>

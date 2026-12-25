@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createEditorStore } from '@/features/editor-core/store';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
@@ -104,7 +104,8 @@ export function EditorShell({
     focusBlockId?: string;
   } | null>(null);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
-  const isEditorInteractionLocked = isLocked || isAiGenerating;
+  const isPublishing = publishState?.status === 'publishing';
+  const isEditorInteractionLocked = isLocked || isAiGenerating || isPublishing;
 
   useEffect(() => {
     return () => {
@@ -241,38 +242,6 @@ export function EditorShell({
     };
   }, [isEditorInteractionLocked, onSave]);
 
-  const activePanel = useMemo(() => {
-    if (activeTab === 'ai') {
-      return (
-        <AiAssistantPanel
-          externalPrompt={externalAiPrompt}
-          initialPrompt={initialAiPrompt}
-          isGenerating={isAiGenerating}
-          onExternalPromptConsumed={handleExternalPromptConsumed}
-          onGenerationStateChange={setIsAiGenerating}
-          onNotify={handleNotify}
-          readOnly={isLocked}
-          readOnlyMessage={
-            sampleReadOnly ? '示例问卷为只读。复制为自己的问卷后，就可以让 AI 生成和修改。' : undefined
-          }
-        />
-      );
-    }
-
-    return <InspectorPanel onQuickAiPrompt={handleQuickAiPrompt} readOnly={isEditorInteractionLocked} />;
-  }, [
-    activeTab,
-    externalAiPrompt,
-    handleExternalPromptConsumed,
-    handleNotify,
-    handleQuickAiPrompt,
-    initialAiPrompt,
-    isAiGenerating,
-    isEditorInteractionLocked,
-    isLocked,
-    sampleReadOnly
-  ]);
-
   useEffect(() => {
     if (isAiGenerating) {
       setActiveTab('ai');
@@ -321,7 +290,23 @@ export function EditorShell({
               <SideTab active={activeTab === 'inspector'} disabled={isAiGenerating} onClick={() => setActiveTab('inspector')}>组件属性</SideTab>
             </div>
             <div className="editor-side-scroll flex-1 p-4">
-              {activePanel}
+              <div hidden={activeTab !== 'ai'}>
+                <AiAssistantPanel
+                  externalPrompt={externalAiPrompt}
+                  initialPrompt={initialAiPrompt}
+                  isGenerating={isAiGenerating}
+                  onExternalPromptConsumed={handleExternalPromptConsumed}
+                  onGenerationStateChange={setIsAiGenerating}
+                  onNotify={handleNotify}
+                  readOnly={isLocked}
+                  readOnlyMessage={
+                    sampleReadOnly ? '示例问卷为只读。复制为自己的问卷后，就可以让 AI 生成和修改。' : undefined
+                  }
+                />
+              </div>
+              {activeTab === 'inspector' ? (
+                <InspectorPanel onQuickAiPrompt={handleQuickAiPrompt} readOnly={isEditorInteractionLocked} />
+              ) : null}
             </div>
           </aside>
         </div>

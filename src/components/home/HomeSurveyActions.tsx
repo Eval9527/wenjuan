@@ -12,7 +12,10 @@ export function HomeSurveyActions({
   responseCount,
   isSample = false,
   closed = false,
-  full = false
+  full = false,
+  onOptimisticToggleClosed,
+  onOptimisticDelete,
+  onMutationRevert
 }: {
   surveyId: string;
   title?: string;
@@ -21,10 +24,14 @@ export function HomeSurveyActions({
   isSample?: boolean;
   closed?: boolean;
   full?: boolean;
+  onOptimisticToggleClosed?: (nextClosed: boolean) => void;
+  onOptimisticDelete?: () => void;
+  onMutationRevert?: () => void;
 }) {
   const [actionMessage, setActionMessage] = useState('');
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [isTogglingClosed, setIsTogglingClosed] = useState(false);
+  const [pendingToggleLabel, setPendingToggleLabel] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -38,6 +45,13 @@ export function HomeSurveyActions({
   const canCollect = published && !closed && !full;
   const isBusy = isDuplicating || isTogglingClosed || isDeleting;
   const actionCount = canCollect && hasResponses ? 2 : 1;
+  const pendingStatusText = isDeleting
+    ? '删除中...'
+    : isTogglingClosed
+      ? pendingToggleLabel || '处理中...'
+      : isDuplicating
+        ? '复制中...'
+        : '';
 
   useEffect(() => {
     if (!menuOpen) {
@@ -98,8 +112,11 @@ export function HomeSurveyActions({
   }
 
   async function handleToggleClosed() {
+    const nextClosed = !closed;
     setIsTogglingClosed(true);
+    setPendingToggleLabel(nextClosed ? '停止收集中...' : '恢复收集中...');
     setActionMessage('');
+    onOptimisticToggleClosed?.(nextClosed);
 
     try {
       const response = await fetch(`/api/surveys/${surveyId}`, {
@@ -107,7 +124,7 @@ export function HomeSurveyActions({
         headers: {
           'content-type': 'application/json'
         },
-        body: JSON.stringify({ closed: !closed })
+        body: JSON.stringify({ closed: nextClosed })
       });
 
       if (!response.ok) {
@@ -118,14 +135,16 @@ export function HomeSurveyActions({
         startTransition(() => {
           router.refresh();
         });
-        setIsTogglingClosed(false);
       } else {
         window.location.reload();
       }
     } catch {
-      setActionMessage(closed ? '恢复收集失败' : '停止收集失败');
+      onMutationRevert?.();
+      setActionMessage(nextClosed ? '停止收集失败' : '恢复收集失败');
       setTimeout(() => setActionMessage(''), 2000);
+    } finally {
       setIsTogglingClosed(false);
+      setPendingToggleLabel('');
     }
   }
 
@@ -146,17 +165,20 @@ export function HomeSurveyActions({
         throw new Error('Survey delete failed');
       }
 
+      onOptimisticDelete?.();
+
       if (router) {
         startTransition(() => {
           router.refresh();
         });
-        setIsDeleting(false);
       } else {
         window.location.reload();
       }
     } catch {
+      onMutationRevert?.();
       setActionMessage('删除问卷失败');
       setTimeout(() => setActionMessage(''), 2000);
+    } finally {
       setIsDeleting(false);
     }
   }
@@ -188,7 +210,20 @@ export function HomeSurveyActions({
         ].join(' ')}
         data-testid="survey-card-actions"
       >
-        {actionMessage ? <span className="survey-card-actions__message">{actionMessage}</span> : null}
+        {pendingStatusText ? (
+          <span
+            aria-live="polite"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[#57534e]"
+            role="status"
+          >
+            <span aria-hidden="true" className="home-loading-dot" />
+            <span>{pendingStatusText}</span>
+          </span>
+        ) : actionMessage ? (
+          <span className="survey-card-actions__message" role="alert">
+            {actionMessage}
+          </span>
+        ) : null}
 
         {canCollect ? (
           <button
@@ -230,6 +265,7 @@ export function HomeSurveyActions({
             aria-haspopup="menu"
             aria-label="更多操作"
             className="survey-card-more__trigger"
+            disabled={isBusy}
             onClick={() => setMenuOpen((open) => !open)}
             type="button"
           >

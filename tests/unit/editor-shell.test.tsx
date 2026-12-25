@@ -868,4 +868,19 @@ describe('EditorShell', () => {
     expect(screen.getByRole('tab', { name: 'AI 助手' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '组件属性' })).toHaveAttribute('aria-selected', 'false');
   });
+
+  it('preserves AI prompt draft when switching between AI assistant and inspector tabs', () => {
+    render(<EditorShell surveyId="demo" initialSurvey={createEditorSurveyWithOneBlock()} />);
+
+    const promptInput = screen.getByLabelText('AI prompt');
+    fireEvent.change(promptInput, { target: { value: '帮我加一道满意度评分题' } });
+    expect(promptInput).toHaveValue('帮我加一道满意度评分题');
+
+    fireEvent.click(screen.getByTestId('canvas-block-card'));
+    expect(screen.getByRole('tab', { name: '组件属性' })).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'AI 助手' }));
+    expect(screen.getByRole('tab', { name: 'AI 助手' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('AI prompt')).toHaveValue('帮我加一道满意度评分题');
+  });
 });

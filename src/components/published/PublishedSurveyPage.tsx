@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { FormEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 import type { SurveyResponseValue } from '@/features/persistence/contracts';
@@ -9,6 +10,16 @@ import type { RendererMode } from '@/features/renderer/renderers';
 import { buildSurveySubmissionCookie } from '@/features/responses/submission-cookie';
 import { getVisibleQuestionBlocks } from '@/features/survey-schema/logic';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
+
+const DEBOUNCED_INPUT_TYPES = new Set([
+  'text',
+  'number',
+  'date',
+  'email',
+  'tel',
+  'url',
+  'search'
+]);
 
 function toAnswerPayload(formData: FormData) {
   const answers: Record<string, string | string[]> = {};
@@ -101,6 +112,16 @@ export function PublishedSurveyPage({
   const inputSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCompact = rendererMode === 'published-mobile';
 
+  const conditionSourceIds = useMemo(
+    () =>
+      new Set(
+        document.blocks
+          .map((block) => ('visibleWhen' in block ? block.visibleWhen?.blockId : undefined))
+          .filter((blockId): blockId is string => Boolean(blockId))
+      ),
+    [document.blocks]
+  );
+
   const visibleQuestionIds = useMemo(
     () => new Set(getVisibleQuestionBlocks(document, liveAnswers).map((block) => block.id)),
     [document, liveAnswers]
@@ -157,6 +178,23 @@ export function PublishedSurveyPage({
       syncProgressImmediate();
     }, 120);
   }, [syncProgressImmediate]);
+
+  const handleFormChange = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      const target = event.target;
+      const isDebouncedTextField =
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLInputElement && DEBOUNCED_INPUT_TYPES.has(target.type));
+
+      if (isDebouncedTextField && !conditionSourceIds.has(target.name)) {
+        syncProgressDebounced();
+        return;
+      }
+
+      syncProgressImmediate();
+    },
+    [conditionSourceIds, syncProgressDebounced, syncProgressImmediate]
+  );
 
   function handleOpenShare() {
     if (typeof window !== 'undefined') {
@@ -266,8 +304,7 @@ export function PublishedSurveyPage({
             ref={formRef}
             className="published-survey-form"
             data-testid="published-survey-form"
-            onChange={syncProgressImmediate}
-            onInput={syncProgressDebounced}
+            onChange={handleFormChange}
             onSubmit={async (event) => {
               event.preventDefault();
               setIsSubmitting(true);

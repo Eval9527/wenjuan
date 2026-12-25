@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
+import { POST } from '@/app/api/surveys/route';
 import { setSqlPoolForTests } from '@/features/persistence/sql-client';
 import { getLatestSurveyDraft } from '@/features/persistence/repository';
 import { createSurveyFromTemplate, surveyTemplateCatalog } from '@/features/survey-schema/templates';
@@ -20,6 +21,23 @@ describe('NewSurveyPage', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('creates a template through the API and rejects attempts to overwrite it', async () => {
+    const create = (body: object) => POST(new Request('http://localhost/api/surveys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }));
+    const result = await create({ template: 'event-signup' });
+    expect(result.status).toBe(201);
+    const { surveyId, document } = await result.json();
+    expect(surveyId).toMatch(/^wj-[a-f0-9]{8}$/);
+    expect(document).toMatchObject({ id: surveyId, title: '活动报名表' });
+    expect(document.blocks).toHaveLength(3);
+    expect((await create({ surveyId, template: 'satisfaction' })).status).toBe(409);
+    expect((await getLatestSurveyDraft(surveyId))?.document).toEqual(document);
+    expect((await (await create({})).json()).document.blocks).toEqual([]);
   });
 
   it('creates a template survey and redirects to editor', async () => {

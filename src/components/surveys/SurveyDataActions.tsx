@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 import { getBlockDisplayText, isQuestionBlock } from '@/features/block-library/definitions';
 import type { SurveyResponseRecord } from '@/features/persistence/contracts';
-import { buildResponsesCsv } from '@/features/responses/export-csv';
 import type { SurveyDocument } from '@/features/survey-schema/schema';
 
 function formatSubmittedAt(value: string) {
@@ -30,16 +29,16 @@ function toSafeCsvFilename(title: string) {
 
 export function SurveyDataToolbar({
   surveyId,
-  document,
-  responses,
-  hideTextAnswers
+  documentTitle,
+  responseCount
 }: {
   surveyId: string;
-  document: SurveyDocument;
-  responses: SurveyResponseRecord[];
-  hideTextAnswers: boolean;
+  documentTitle: string;
+  responseCount: number;
 }) {
   const [qrOpen, setQrOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const shareUrl = useMemo(() => {
     const fillPath = `/f/${surveyId}`;
@@ -49,17 +48,29 @@ export function SurveyDataToolbar({
     return new URL(fillPath, window.location.origin).toString();
   }, [surveyId]);
 
-  function handleExportCsv() {
-    const csv = buildResponsesCsv(document, responses, { hideTextAnswers });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = window.document.createElement('a');
-    link.href = objectUrl;
-    link.download = toSafeCsvFilename(document.title);
-    window.document.body.appendChild(link);
-    link.click();
-    window.document.body.removeChild(link);
-    URL.revokeObjectURL(objectUrl);
+  async function handleExportCsv() {
+    setIsExporting(true);
+    setExportError('');
+    try {
+      const response = await fetch(`/api/surveys/${encodeURIComponent(surveyId)}/responses/export`);
+      if (!response.ok) throw new Error('CSV export failed');
+
+      const link = document.createElement('a');
+      const objectUrl = URL.createObjectURL(await response.blob());
+      try {
+        link.href = objectUrl;
+        link.download = toSafeCsvFilename(documentTitle);
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        URL.revokeObjectURL(objectUrl);
+      }
+    } catch {
+      setExportError('导出失败，请稍后重试。');
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   return (
@@ -74,17 +85,20 @@ export function SurveyDataToolbar({
         </button>
         <button
           className="ui-btn ui-btn-primary"
-          disabled={responses.length === 0}
+          aria-busy={isExporting}
+          disabled={responseCount === 0 || isExporting}
           onClick={handleExportCsv}
           type="button"
         >
+          {isExporting ? <span aria-hidden="true" className="home-loading-dot home-loading-dot--light" /> : null}
           导出 CSV
         </button>
       </div>
+      {exportError ? <p className="m-0 text-sm text-[#b42318]" role="alert">{exportError}</p> : null}
       <ShareQrModal
         onClose={() => setQrOpen(false)}
         open={qrOpen}
-        title={document.title}
+        title={documentTitle}
         url={shareUrl}
       />
     </>

@@ -236,6 +236,7 @@ async function HomeSurveysSection({
               <Link
                 className="mt-5 inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
                 href="/new"
+                prefetch={false}
               >
                 立即创建
               </Link>
@@ -279,6 +280,7 @@ export default function HomePage({
               <Link
                 className="home-template-pill border! border-black/[0.07]! bg-white/80! text-[#57534e]! hover:border-black/15! hover:bg-white! hover:text-[#141413]!"
                 href="/new"
+                prefetch={false}
               >
                 空白开始
               </Link>

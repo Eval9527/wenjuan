@@ -29,6 +29,7 @@ export default function HomeLoading() {
               <Link
                 className="home-template-pill border! border-black/[0.07]! bg-white/80! text-[#57534e]! hover:border-black/15! hover:bg-white! hover:text-[#141413]!"
                 href="/new"
+                prefetch={false}
               >
                 空白开始
               </Link>

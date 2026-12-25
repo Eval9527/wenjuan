@@ -357,9 +357,13 @@ async function SurveyDataContent({
   }
 
   const analytics = buildSurveyResponseAnalytics(publishedSurvey.document, responses);
-  const recentResponses = (
-    isPublicSample ? redactTextAnswers(publishedSurvey.document, responses) : responses
-  ).slice(0, 10);
+  const recentResponses = responses.slice(0, 10);
+  if (isPublicSample) {
+    // Keep aggregate counts while excluding free text from the rendered component tree.
+    for (const question of analytics.questions) {
+      if (question.type === 'input' || question.type === 'textarea') question.answers = [];
+    }
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
@@ -392,9 +396,8 @@ async function SurveyDataContent({
                 返回问卷中心
               </Link>
               <SurveyDataToolbar
-                document={publishedSurvey.document}
-                hideTextAnswers={isPublicSample}
-                responses={responses}
+                documentTitle={publishedSurvey.document.title}
+                responseCount={analytics.responseCount}
                 surveyId={surveyId}
               />
             </div>
@@ -429,7 +432,7 @@ async function SurveyDataContent({
         <SurveyRecentResponsesTable
           document={publishedSurvey.document}
           isPublicSample={isPublicSample}
-          responses={recentResponses}
+          responses={isPublicSample ? redactTextAnswers(publishedSurvey.document, recentResponses) : recentResponses}
         />
       </section>
     </main>

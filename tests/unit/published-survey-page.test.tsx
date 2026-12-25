@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublishedSurveyPage } from '@/components/published/PublishedSurveyPage';
 
@@ -87,5 +87,104 @@ describe('PublishedSurveyPage', () => {
         })
       })
     );
+  });
+
+  it('debounces plain text inputs while updating discrete condition sources immediately and preserving latest value on submit', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify({ responseId: 'resp-2', responseCount: 1, submittedAt: '2026-04-13T00:00:00.000Z' }), {
+          status: 200
+        })
+      );
+
+      render(
+        <PublishedSurveyPage
+          document={{
+            id: 'demo-debounce',
+            title: '反馈表',
+            blocks: [
+              {
+                id: 'source-1',
+                type: 'singleChoice',
+                label: '是否愿意补充',
+                options: [
+                  { id: 'yes', text: '是' },
+                  { id: 'no', text: '否' }
+                ]
+              },
+              {
+                id: 'follow-1',
+                type: 'input',
+                label: '补充说明',
+                placeholder: '请输入说明',
+                visibleWhen: {
+                  blockId: 'source-1',
+                  operator: 'equals',
+                  value: '是'
+                }
+              },
+              {
+                id: 'text-1',
+                type: 'textarea',
+                label: '总体评价',
+                placeholder: '请输入评价'
+              }
+            ],
+            settings: { submitLabel: '提交问卷' },
+            meta: {
+              version: 1,
+              createdAt: '2026-04-13T00:00:00.000Z',
+              updatedAt: '2026-04-13T00:00:00.000Z'
+            }
+          }}
+          surveyId="demo-debounce"
+        />
+      );
+
+      // Initially 2 visible questions (source-1, text-1)
+      expect(screen.getByLabelText('作答进度')).toHaveTextContent('已完成 0 / 2 题');
+
+      // Typing in plain textarea is debounced by 120ms
+      fireEvent.change(screen.getByLabelText('总体评价'), { target: { value: '很' } });
+      expect(screen.getByLabelText('作答进度')).toHaveTextContent('已完成 0 / 2 题');
+
+      act(() => {
+        vi.advanceTimersByTime(119);
+      });
+      expect(screen.getByLabelText('作答进度')).toHaveTextContent('已完成 0 / 2 题');
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getByLabelText('作答进度')).toHaveTextContent('已完成 1 / 2 题');
+
+      // Discrete radio condition source updates branching and progress immediately
+      fireEvent.click(screen.getByLabelText('是'));
+      expect(screen.getByLabelText('补充说明')).toBeInTheDocument();
+      expect(screen.getByLabelText('作答进度')).toHaveTextContent('已完成 2 / 3 题');
+
+      // Submit immediately after typing without waiting for debounce timer
+      fireEvent.change(screen.getByLabelText('总体评价'), { target: { value: '非常满意' } });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('published-survey-form'));
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/surveys/demo-debounce/responses',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            answers: {
+              'source-1': '是',
+              'follow-1': '',
+              'text-1': '非常满意'
+            }
+          })
+        })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

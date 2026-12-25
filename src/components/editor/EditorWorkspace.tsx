@@ -10,7 +10,7 @@ import { createEmptySurvey } from '@/features/survey-schema/factories';
 import { surveyDocumentSchema, type SurveyDocument } from '@/features/survey-schema/schema';
 
 const AUTOSAVE_DELAY = 2500;
-const PUBLISH_SUCCESS_RETURN_DELAY = 1600;
+const PUBLISH_SUCCESS_RETURN_DELAY = 500;
 const TOAST_DURATION = 2200;
 
 function createPublishState(publishedVersion: number | null, hasUnpublishedChanges = false): EditorPublishState {
@@ -171,7 +171,9 @@ function WorkspaceEditor({
   const [toastMessage, setToastMessage] = useState('');
   const latestSurveyRef = useRef(initialSurvey);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestSequenceRef = useRef(0);
+  const lastSavedVersionRef = useRef(ready?.version ?? null);
+  const inFlightSavePromiseRef = useRef<Promise<boolean> | null>(null);
+  const publishingRef = useRef(false);
   const publishedVersionRef = useRef<number | null>(published?.version ?? null);
   const publishReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -219,78 +221,43 @@ function WorkspaceEditor({
     toastTimerRef.current = setTimeout(() => setToastMessage(''), duration);
   }, []);
 
-  const saveLatestSurvey = useCallback(
-    async ({ manual = false }: { manual?: boolean } = {}) => {
-      if (publishedVersionRef.current || isSampleReadOnly) {
-        return null;
-      }
+  const saveLatestSurvey = useCallback(() => {
+    if (publishedVersionRef.current || isSampleReadOnly) return Promise.resolve(false);
+    if (inFlightSavePromiseRef.current) return inFlightSavePromiseRef.current;
 
-      const survey = latestSurveyRef.current;
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-
-      const requestId = ++requestSequenceRef.current;
-
-      if (manual) {
-        setPersistenceState({
-          status: 'saving',
-          message: `正在保存 v${survey.meta.version}...`
-        });
-        showToast('正在保存草稿...');
-      }
-
+    async function savePendingChanges() {
       try {
-        const response = await fetch(`/api/surveys/${surveyId}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            document: survey
-          })
-        });
+        // Compare immutable documents because undo followed by a new edit can reuse a version.
+        let survey: SurveyDocument;
+        do {
+          survey = latestSurveyRef.current;
+          if (saveTimerRef.current) {
+            clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+          }
+          const response = await fetch(`/api/surveys/${surveyId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ document: survey })
+          });
+          if (!response.ok) throw new Error('Survey save failed');
+          lastSavedVersionRef.current = survey.meta.version;
+        } while (survey !== latestSurveyRef.current);
 
-        if (!response.ok) {
-          throw new Error('Survey save failed');
-        }
-
-        const payload = await response.json();
-
-        if (requestId !== requestSequenceRef.current) {
-          return null;
-        }
-
-        setPersistenceState({
-          status: 'saved',
-          message: `已保存 v${payload.version}`
-        });
-
-        if (manual) {
-          showToast(`草稿已保存 v${payload.version}`);
-        }
-
-        return payload;
-      } catch (error) {
-        if (requestId !== requestSequenceRef.current) {
-          return null;
-        }
-
-        setPersistenceState({
-          status: 'error',
-          message: error instanceof Error ? '保存失败，请稍后重试' : '保存失败'
-        });
-
-        if (manual) {
-          showToast('保存失败，请稍后重试');
-        }
-
-        throw error;
+        setPersistenceState({ status: 'saved', message: `已保存 v${survey.meta.version}` });
+        return true;
+      } catch {
+        lastSavedVersionRef.current = null;
+        setPersistenceState({ status: 'error', message: '保存失败，请稍后重试' });
+        return false;
       }
-    },
-    [isSampleReadOnly, showToast, surveyId]
-  );
+    }
+
+    inFlightSavePromiseRef.current = savePendingChanges().finally(() => {
+      inFlightSavePromiseRef.current = null;
+    });
+    return inFlightSavePromiseRef.current;
+  }, [isSampleReadOnly, surveyId]);
 
   const handleSurveyChange = useCallback(
     (survey: SurveyDocument) => {
@@ -303,12 +270,7 @@ function WorkspaceEditor({
         status: 'saving',
         message: `正在保存 v${survey.meta.version}...`
       });
-      setPublishState(
-        createPublishState(
-          publishedVersionRef.current,
-          Boolean(publishedVersionRef.current && survey.meta.version > publishedVersionRef.current)
-        )
-      );
+      if (!publishingRef.current) setPublishState(createPublishState(null));
 
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
@@ -321,9 +283,15 @@ function WorkspaceEditor({
     [isSampleReadOnly, saveLatestSurvey]
   );
 
-  const handleManualSave = useCallback(() => {
-    void saveLatestSurvey({ manual: true });
-  }, [saveLatestSurvey]);
+  const handleManualSave = useCallback(async () => {
+    if (publishingRef.current || publishedVersionRef.current || isSampleReadOnly) return;
+    setPersistenceState({ status: 'saving', message: `正在保存 v${latestSurveyRef.current.meta.version}...` });
+    showToast('正在保存草稿...');
+    const saved = await saveLatestSurvey();
+    if (!publishingRef.current) {
+      showToast(saved ? `草稿已保存 v${lastSavedVersionRef.current}` : '保存失败，请稍后重试');
+    }
+  }, [isSampleReadOnly, saveLatestSurvey, showToast]);
 
   const handleAiNotify = useCallback(
     (message: string) => {
@@ -333,6 +301,8 @@ function WorkspaceEditor({
   );
 
   const handlePublish = useCallback(async () => {
+    if (publishingRef.current || publishedVersionRef.current || isSampleReadOnly) return;
+    publishingRef.current = true;
     setPublishState((current) => ({
       ...current,
       status: 'publishing',
@@ -341,7 +311,13 @@ function WorkspaceEditor({
     showToast('正在发布问卷...');
 
     try {
-      await saveLatestSurvey();
+      const needsSave =
+        inFlightSavePromiseRef.current !== null ||
+        saveTimerRef.current !== null ||
+        lastSavedVersionRef.current !== latestSurveyRef.current.meta.version;
+      if (needsSave && !(await saveLatestSurvey())) {
+        throw new Error('Survey save failed');
+      }
 
       const response = await fetch(`/api/surveys/${surveyId}/publish`, {
         method: 'POST'
@@ -371,8 +347,10 @@ function WorkspaceEditor({
         message: error instanceof Error ? '发布失败，请稍后重试' : '发布失败'
       }));
       showToast('发布失败，请稍后重试');
+    } finally {
+      publishingRef.current = false;
     }
-  }, [returnToPreviousPageOrHome, saveLatestSurvey, showToast, surveyId]);
+  }, [isSampleReadOnly, returnToPreviousPageOrHome, saveLatestSurvey, showToast, surveyId]);
 
   return (
     <EditorShell

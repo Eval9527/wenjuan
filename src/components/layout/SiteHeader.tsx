@@ -75,6 +75,7 @@ export function SiteHeader({ active }: { active?: SiteHeaderActive } = {}) {
           <Link
             className="ml-1.5 inline-flex h-8 items-center justify-center rounded-lg bg-[#161615] px-3.5 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition-colors hover:bg-[#2a2a27]"
             href="/new"
+            prefetch={false}
           >
             新建空白
           </Link>
