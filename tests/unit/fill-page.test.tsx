@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 
 const submittedCookieValues = vi.hoisted(() => new Map<string, string>());
@@ -34,9 +35,11 @@ describe('FillSurveyPage', () => {
     });
 
     render(
-      await FillSurveyPage({
-        params: Promise.resolve({ surveyId: 'demo' })
-      })
+      await resolveServerComponent(
+        FillSurveyPage({
+          params: Promise.resolve({ surveyId: 'demo' })
+        })
+      )
     );
 
     expect(screen.getByText('问卷暂未开放填写')).toBeInTheDocument();
@@ -74,9 +77,11 @@ describe('FillSurveyPage', () => {
     });
 
     render(
-      await FillSurveyPage({
-        params: Promise.resolve({ surveyId: 'demo' })
-      })
+      await resolveServerComponent(
+        FillSurveyPage({
+          params: Promise.resolve({ surveyId: 'demo' })
+        })
+      )
     );
 
     expect(screen.getByRole('heading', { name: '活动报名表' })).toBeInTheDocument();
@@ -99,9 +104,11 @@ describe('FillSurveyPage', () => {
     submittedCookieValues.set('wenjuan_submitted_demo', '1');
 
     render(
-      await FillSurveyPage({
-        params: Promise.resolve({ surveyId: 'demo' })
-      })
+      await resolveServerComponent(
+        FillSurveyPage({
+          params: Promise.resolve({ surveyId: 'demo' })
+        })
+      )
     );
 
     expect(screen.getByText('提交成功，感谢填写')).toBeInTheDocument();

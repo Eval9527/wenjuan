@@ -47,6 +47,11 @@ function getRollingResponseLimit() {
   return Math.max(1, Math.min(ROLLING_RESPONSE_LIMIT, getDemoModeConfig().maxResponsesPerSurvey - 1));
 }
 
+export function getRollingSampleResponseLimit(surveyId: string): number | null {
+  const sample = demoSampleCatalog.find((item) => item.surveyId === surveyId);
+  return getDemoModeConfig().enabled && sample?.state.kind === 'collecting' ? getRollingResponseLimit() : null;
+}
+
 // Small deterministic generator so seeded answers are stable across deployments.
 function createRandom(seed: number) {
   let state = seed >>> 0;
@@ -155,14 +160,13 @@ export function resetDemoSamplesForTests() {
 
 // Keeps an open sample below the response limit by dropping its oldest responses.
 export async function trimRollingSampleResponses(surveyId: string, responses: SurveyResponseRecord[]) {
-  const sample = demoSampleCatalog.find((item) => item.surveyId === surveyId);
-
-  if (!getDemoModeConfig().enabled || sample?.state.kind !== 'collecting') {
+  const limit = getRollingSampleResponseLimit(surveyId);
+  if (limit === null) {
     return responses.length;
   }
 
   // listSurveyResponses returns newest first.
-  const overflow = responses.slice(getRollingResponseLimit());
+  const overflow = responses.slice(limit);
   await deleteSurveyResponses(overflow.map((response) => response.id));
 
   return responses.length - overflow.length;

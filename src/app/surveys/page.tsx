@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/layout/SiteHeader';
@@ -90,7 +91,48 @@ function getPageHref(status: string, page: number) {
   return queryString ? `/surveys?${queryString}` : '/surveys';
 }
 
-export default async function SurveysPage({
+function SurveysContentSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="正在加载问卷中心数据" className="flex flex-col gap-6" role="status">
+      <section className="grid gap-3 md:grid-cols-4">
+        {[0, 1, 2, 3].map((item) => (
+          <div
+            className="flex min-h-[104px] animate-pulse flex-col justify-between rounded-xl border border-black/[0.07] bg-white/80 p-4"
+            key={item}
+          >
+            <div className="h-4 w-16 rounded bg-[#eceae4]" />
+            <div className="flex items-end justify-between">
+              <div className="h-7 w-10 rounded-md bg-[#e6e4de]" />
+              <div className="h-3 w-16 rounded bg-[#f0eee9]" />
+            </div>
+          </div>
+        ))}
+      </section>
+      <section className="flex flex-col gap-4">
+        <div className="flex items-center justify-between border-b border-black/[0.07] pb-3">
+          <div className="h-5 w-24 animate-pulse rounded bg-[#e6e4de]" />
+          <div className="h-4 w-28 animate-pulse rounded bg-[#f0eee9]" />
+        </div>
+        <div className="flex flex-col gap-3">
+          {[0, 1, 2, 3].map((item) => (
+            <div
+              className="flex h-[88px] animate-pulse items-center justify-between rounded-xl border border-black/[0.08] bg-white p-5"
+              key={item}
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="h-4 w-52 rounded bg-[#e6e4de]" />
+                <div className="h-3 w-40 rounded bg-[#f0eee9]" />
+              </div>
+              <div className="h-8 w-24 rounded-lg bg-[#eceae4]" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+async function SurveysContentSection({
   searchParams
 }: {
   searchParams?: Promise<{ status?: string; page?: string }>;
@@ -106,7 +148,7 @@ export default async function SurveysPage({
     surveys = await listSurveysInScope(scope);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
-      return <DatabaseUnavailableNotice retryHref="/surveys" />;
+      return <DatabaseUnavailableNotice inline retryHref="/surveys" />;
     }
 
     throw error;
@@ -131,6 +173,155 @@ export default async function SurveysPage({
     { label: '有答卷', status: 'responded', href: '/surveys?status=responded', count: respondedSurveys, hint: `累计 ${totalResponses} 份答卷` }
   ];
 
+  return (
+    <>
+      <section aria-label="问卷筛选与统计" className="grid gap-3 md:grid-cols-4">
+        {stats.map((item) => {
+          const active = item.status === status;
+
+          return (
+            <Link
+              aria-current={active ? 'page' : undefined}
+              className={[
+                'flex min-h-[104px] flex-col justify-between rounded-xl border p-4 transition-all',
+                active
+                  ? 'border-[#141413] bg-white shadow-[0_4px_14px_rgba(20,20,19,0.06)]'
+                  : 'border-black/[0.07] bg-white/80 hover:border-black/15 hover:bg-white hover:shadow-[0_2px_10px_rgba(20,20,19,0.04)]'
+              ].join(' ')}
+              href={item.href}
+              key={item.status}
+            >
+              <span className="flex items-center justify-between gap-2 text-sm font-medium text-[#57534e]">
+                <span className={active ? 'text-[#141413]' : ''}>{item.label}</span>
+                {active ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#4f46e5]" /> : null}
+              </span>
+              <span className="flex items-end justify-between gap-3">
+                <strong className="text-[30px] font-semibold leading-none tracking-tight tabular-nums text-[#141413]">
+                  {item.count}
+                </strong>
+                <span className="text-xs text-[#78716c]">{item.hint}</span>
+              </span>
+            </Link>
+          );
+        })}
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3 border-b border-black/[0.07] pb-3">
+          <h2 className="m-0 text-[17px] font-semibold tracking-tight text-[#141413]">
+            {getStatusLabel(status)}
+          </h2>
+          <span className="text-sm tabular-nums text-[#78716c]">
+            共 {filteredSurveys.length} 份 · <span>第 {currentPage} / {totalPages} 页</span>
+          </span>
+        </div>
+
+        {pagedSurveys.length ? (
+          <div className="flex flex-col gap-3">
+            {pagedSurveys.map((survey) => {
+              const isFull =
+                Boolean(survey.publishedVersion) &&
+                responseLimit !== null &&
+                survey.responseCount >= responseLimit;
+              const isCollecting = Boolean(survey.publishedVersion) && !survey.closedAt && !isFull;
+
+              return (
+                <article
+                  className="flex flex-col gap-4 rounded-xl border border-black/[0.08] bg-white p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_16px_rgba(20,20,19,0.05)] md:flex-row md:items-center md:justify-between"
+                  key={survey.surveyId}
+                >
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {isCollecting ? (
+                        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                      ) : null}
+                      <strong className="text-[16px] font-semibold tracking-tight text-[#141413]">
+                        {survey.title}
+                      </strong>
+                      <SurveyStatusChips responseLimit={responseLimit} survey={survey} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#78716c]">
+                      <span>更新于 {formatUpdatedAt(survey.updatedAt)}</span>
+                      {survey.publishedVersion ? (
+                        <span className="tabular-nums">当前版本 v{survey.currentVersion}</span>
+                      ) : null}
+                      <span className="tabular-nums">答卷: {survey.responseCount} 份</span>
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    <HomeSurveyActions
+                      closed={Boolean(survey.closedAt)}
+                      full={isFull}
+                      isSample={Boolean(survey.isSample)}
+                      published={Boolean(survey.publishedVersion)}
+                      responseCount={survey.responseCount}
+                      surveyId={survey.surveyId}
+                      title={survey.title}
+                    />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/15 bg-white/60 py-16 text-center">
+            <strong className="text-[16px] font-medium text-[#141413]">没有匹配的问卷</strong>
+            <p className="mb-0 mt-2 text-[14px] text-[#57534e]">{getEmptyText(status)}</p>
+            <Link
+              className="mt-5 inline-flex h-9 items-center justify-center rounded-lg bg-[#141413] px-4 text-sm font-medium text-white transition-colors hover:bg-[#292927]"
+              href="/new"
+            >
+              生成新问卷
+            </Link>
+          </div>
+        )}
+
+        {filteredSurveys.length > SURVEYS_PAGE_SIZE ? (
+          <nav
+            aria-label="问卷分页"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/[0.08] bg-white px-5 py-3.5"
+          >
+            <span className="text-sm tabular-nums text-[#78716c]">
+              每页 {SURVEYS_PAGE_SIZE} 份 · 第 {currentPage} / {totalPages} 页
+            </span>
+            <div className="flex items-center gap-2">
+              {currentPage > 1 ? (
+                <Link
+                  className="inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
+                  href={getPageHref(status, currentPage - 1)}
+                >
+                  上一页
+                </Link>
+              ) : (
+                <span className="inline-flex h-9 items-center justify-center rounded-lg border border-black/[0.07] bg-[#faf9f7] px-4 text-sm font-medium text-[#a8a29e]">
+                  上一页
+                </span>
+              )}
+              {currentPage < totalPages ? (
+                <Link
+                  className="inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
+                  href={getPageHref(status, currentPage + 1)}
+                >
+                  下一页
+                </Link>
+              ) : (
+                <span className="inline-flex h-9 items-center justify-center rounded-lg border border-black/[0.07] bg-[#faf9f7] px-4 text-sm font-medium text-[#a8a29e]">
+                  下一页
+                </span>
+              )}
+            </div>
+          </nav>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+export default function SurveysPage({
+  searchParams
+}: {
+  searchParams?: Promise<{ status?: string; page?: string }>;
+}) {
   return (
     <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
       <SiteHeader active="surveys" />
@@ -169,144 +360,9 @@ export default async function SurveysPage({
           </div>
         </header>
 
-        <section aria-label="问卷筛选与统计" className="grid gap-3 md:grid-cols-4">
-          {stats.map((item) => {
-            const active = item.status === status;
-
-            return (
-              <Link
-                aria-current={active ? 'page' : undefined}
-                className={[
-                  'flex min-h-[104px] flex-col justify-between rounded-xl border p-4 transition-all',
-                  active
-                    ? 'border-[#141413] bg-white shadow-[0_4px_14px_rgba(20,20,19,0.06)]'
-                    : 'border-black/[0.07] bg-white/80 hover:border-black/15 hover:bg-white hover:shadow-[0_2px_10px_rgba(20,20,19,0.04)]'
-                ].join(' ')}
-                href={item.href}
-                key={item.status}
-              >
-                <span className="flex items-center justify-between gap-2 text-sm font-medium text-[#57534e]">
-                  <span className={active ? 'text-[#141413]' : ''}>{item.label}</span>
-                  {active ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#4f46e5]" /> : null}
-                </span>
-                <span className="flex items-end justify-between gap-3">
-                  <strong className="text-[30px] font-semibold leading-none tracking-tight tabular-nums text-[#141413]">
-                    {item.count}
-                  </strong>
-                  <span className="text-xs text-[#78716c]">{item.hint}</span>
-                </span>
-              </Link>
-            );
-          })}
-        </section>
-
-        <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3 border-b border-black/[0.07] pb-3">
-            <h2 className="m-0 text-[17px] font-semibold tracking-tight text-[#141413]">
-              {getStatusLabel(status)}
-            </h2>
-            <span className="text-sm tabular-nums text-[#78716c]">
-              共 {filteredSurveys.length} 份 · <span>第 {currentPage} / {totalPages} 页</span>
-            </span>
-          </div>
-
-          {pagedSurveys.length ? (
-            <div className="flex flex-col gap-3">
-              {pagedSurveys.map((survey) => {
-                const isFull =
-                  Boolean(survey.publishedVersion) &&
-                  responseLimit !== null &&
-                  survey.responseCount >= responseLimit;
-                const isCollecting = Boolean(survey.publishedVersion) && !survey.closedAt && !isFull;
-
-                return (
-                  <article
-                    className="flex flex-col gap-4 rounded-xl border border-black/[0.08] bg-white p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_16px_rgba(20,20,19,0.05)] md:flex-row md:items-center md:justify-between"
-                    key={survey.surveyId}
-                  >
-                    <div className="flex min-w-0 flex-col gap-2">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {isCollecting ? (
-                          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                        ) : null}
-                        <strong className="text-[16px] font-semibold tracking-tight text-[#141413]">
-                          {survey.title}
-                        </strong>
-                        <SurveyStatusChips responseLimit={responseLimit} survey={survey} />
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#78716c]">
-                        <span>更新于 {formatUpdatedAt(survey.updatedAt)}</span>
-                        {survey.publishedVersion ? (
-                          <span className="tabular-nums">当前版本 v{survey.currentVersion}</span>
-                        ) : null}
-                        <span className="tabular-nums">答卷: {survey.responseCount} 份</span>
-                      </div>
-                    </div>
-                    <div className="shrink-0">
-                      <HomeSurveyActions
-                        closed={Boolean(survey.closedAt)}
-                        full={isFull}
-                        isSample={Boolean(survey.isSample)}
-                        published={Boolean(survey.publishedVersion)}
-                        responseCount={survey.responseCount}
-                        surveyId={survey.surveyId}
-                        title={survey.title}
-                      />
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/15 bg-white/60 py-16 text-center">
-              <strong className="text-[16px] font-medium text-[#141413]">没有匹配的问卷</strong>
-              <p className="mb-0 mt-2 text-[14px] text-[#57534e]">{getEmptyText(status)}</p>
-              <Link
-                className="mt-5 inline-flex h-9 items-center justify-center rounded-lg bg-[#141413] px-4 text-sm font-medium text-white transition-colors hover:bg-[#292927]"
-                href="/new"
-              >
-                生成新问卷
-              </Link>
-            </div>
-          )}
-
-          {filteredSurveys.length > SURVEYS_PAGE_SIZE ? (
-            <nav
-              aria-label="问卷分页"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/[0.08] bg-white px-5 py-3.5"
-            >
-              <span className="text-sm tabular-nums text-[#78716c]">
-                每页 {SURVEYS_PAGE_SIZE} 份 · 第 {currentPage} / {totalPages} 页
-              </span>
-              <div className="flex items-center gap-2">
-                {currentPage > 1 ? (
-                  <Link
-                    className="inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
-                    href={getPageHref(status, currentPage - 1)}
-                  >
-                    上一页
-                  </Link>
-                ) : (
-                  <span className="inline-flex h-9 items-center justify-center rounded-lg border border-black/[0.07] bg-[#faf9f7] px-4 text-sm font-medium text-[#a8a29e]">
-                    上一页
-                  </span>
-                )}
-                {currentPage < totalPages ? (
-                  <Link
-                    className="inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
-                    href={getPageHref(status, currentPage + 1)}
-                  >
-                    下一页
-                  </Link>
-                ) : (
-                  <span className="inline-flex h-9 items-center justify-center rounded-lg border border-black/[0.07] bg-[#faf9f7] px-4 text-sm font-medium text-[#a8a29e]">
-                    下一页
-                  </span>
-                )}
-              </div>
-            </nav>
-          ) : null}
-        </section>
+        <Suspense fallback={<SurveysContentSkeleton />}>
+          <SurveysContentSection searchParams={searchParams} />
+        </Suspense>
       </main>
     </div>
   );

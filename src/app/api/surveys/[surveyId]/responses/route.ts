@@ -1,4 +1,4 @@
-import { getRouteSurveyScope, resolveSurveyAccess, surveyForbiddenResponse } from '@/features/demo-mode/access';
+import { accessForOwner, getRouteSurveyScope, surveyForbiddenResponse } from '@/features/demo-mode/access';
 import { getDemoModeConfig } from '@/features/demo-mode/config';
 import {
   demoQuotaResponse,
@@ -9,14 +9,15 @@ import {
 import { assertSubmitQuota, recordSubmitUsage } from '@/features/demo-mode/quota';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
 import {
-  getPublishedSurvey,
+  getPublishedSurveyWithMeta,
+  listRecentSurveyResponses,
   listSurveyResponses,
   submitSurveyResponse,
   SURVEY_CLOSED_CODE,
   SURVEY_CLOSED_MESSAGE,
   SurveyCollectionClosedError
 } from '@/features/persistence/repository';
-import { trimRollingSampleResponses } from '@/features/demo-mode/samples';
+import { getRollingSampleResponseLimit, trimRollingSampleResponses } from '@/features/demo-mode/samples';
 import { redactTextAnswers } from '@/features/responses/redaction';
 import { validateSurveyAnswers } from '@/features/responses/validation';
 
@@ -37,13 +38,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ surv
   try {
     const demoContext = await getDemoRequestContext(request);
 
-    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+    const snapshot = await getPublishedSurveyWithMeta(surveyId);
+    const access = snapshot ? accessForOwner(snapshot.ownerVisitorId, getRouteSurveyScope(demoContext)) : 'missing';
 
     if (access === 'denied') {
       return surveyForbiddenResponse(demoContext);
     }
 
-    const published = await getPublishedSurvey(surveyId);
+    const published = snapshot?.published;
 
     if (!published) {
       return jsonWithDemoContext({ error: 'Published survey not found' }, { status: 404 }, demoContext);
@@ -57,11 +59,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ surv
       );
     }
 
-    const responses = await listSurveyResponses(surveyId);
-    const recent = responses.slice(0, getLimit(request));
+    const recent = await listRecentSurveyResponses(surveyId, getLimit(request));
 
     return jsonWithDemoContext({
-      responseCount: responses.length,
+      responseCount: snapshot.responseCount,
       responses: access === 'read' ? redactTextAnswers(published.document, recent) : recent
     }, undefined, demoContext);
   } catch (error) {
@@ -79,8 +80,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
 
   try {
     demoContext = await getDemoRequestContext(request);
-    const body = await request.json().catch(() => null);
-    const published = await getPublishedSurvey(surveyId);
+    // Check the IP quota concurrently, but keep publication and validation errors first.
+    const [snapshot, body, quotaFailure] = await Promise.all([
+      getPublishedSurveyWithMeta(surveyId),
+      request.json().catch(() => null),
+      demoContext
+        ? assertSubmitQuota({
+            store: demoContext.store,
+            visitorId: demoContext.visitorId,
+            ipHash: demoContext.ipHash,
+            surveyId
+          }).catch((error: unknown) => ({ error }))
+        : null
+    ]);
+    const published = snapshot?.published;
 
     if (!published) {
       return jsonWithDemoContext({ error: 'Published survey not found' }, { status: 404 }, demoContext);
@@ -100,35 +113,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
       return jsonWithDemoContext({ error: validation.error, code: 'INVALID_ANSWERS' }, { status: 400 }, demoContext);
     }
 
-    if (demoContext) {
-      await assertSubmitQuota({
+    if (quotaFailure) throw quotaFailure.error;
+    if (demoContext && snapshot.responseCount >= getDemoModeConfig().maxResponsesPerSurvey) {
+      return jsonWithDemoContext(
+        { error: '当前问卷已达到演示站答卷上限。', code: 'SURVEY_RESPONSE_LIMIT' },
+        { status: 429 },
+        demoContext
+      );
+    }
+
+    const response = await submitSurveyResponse(surveyId, validation.answers, { published });
+    const nextCount = snapshot.responseCount + 1;
+    const limit = getRollingSampleResponseLimit(surveyId);
+    const [responseCount] = await Promise.all([
+      limit !== null && nextCount > limit
+        ? listSurveyResponses(surveyId).then((responses) => trimRollingSampleResponses(surveyId, responses))
+        : nextCount,
+      demoContext && recordSubmitUsage({
         store: demoContext.store,
         visitorId: demoContext.visitorId,
         ipHash: demoContext.ipHash,
         surveyId
-      });
-
-      const existingResponses = await listSurveyResponses(surveyId);
-      if (existingResponses.length >= getDemoModeConfig().maxResponsesPerSurvey) {
-        return jsonWithDemoContext(
-          { error: '当前问卷已达到演示站答卷上限。', code: 'SURVEY_RESPONSE_LIMIT' },
-          { status: 429 },
-          demoContext
-        );
-      }
-    }
-
-    const response = await submitSurveyResponse(surveyId, validation.answers);
-    const responseCount = await trimRollingSampleResponses(surveyId, await listSurveyResponses(surveyId));
-
-    if (demoContext) {
-      await recordSubmitUsage({
-        store: demoContext.store,
-        visitorId: demoContext.visitorId,
-        ipHash: demoContext.ipHash,
-        surveyId
-      });
-    }
+      })
+    ]);
 
     return jsonWithDemoContext({
       responseId: response.id,

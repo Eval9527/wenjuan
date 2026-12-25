@@ -23,7 +23,7 @@ describe('sql client pool config', () => {
     expect(config.ssl).toBeUndefined();
   });
 
-  it('shares two production DDL requests across concurrent callers and migrates columns before indexing', async () => {
+  it('shares one production DDL request across concurrent callers and migrates columns before indexing', async () => {
     vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wenjuan_test');
     const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
     vi.spyOn(pg.Pool.prototype, 'query').mockImplementation(query);
@@ -31,12 +31,14 @@ describe('sql client pool config', () => {
     await Promise.all([ensureSqlSchema(), ensureSqlSchema()]);
     await ensureSqlSchema();
 
-    expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[0][0]).toContain('create table if not exists wenjuan_surveys');
-    const batch = query.mock.calls[1][0] as string;
+    expect(query).toHaveBeenCalledTimes(1);
+    const batch = query.mock.calls[0][0] as string;
+    expect(batch).toContain('create table if not exists wenjuan_surveys');
     expect(batch).toContain('add column if not exists owner_visitor_id');
     expect(batch).toContain('add column if not exists closed_at');
     expect(batch).toContain('create index if not exists wenjuan_surveys_owner_idx');
+    expect(batch).toContain('create index if not exists wenjuan_responses_survey_submitted_idx on wenjuan_responses (survey_id, submitted_at desc)');
+    expect(batch).toContain('create index if not exists wenjuan_demo_usage_events_type_created_idx on wenjuan_demo_usage_events (event_type, created_at)');
     expect(batch.indexOf('add column if not exists owner_visitor_id')).toBeLessThan(batch.indexOf('create index'));
     for (const table of ['wenjuan_responses', 'wenjuan_demo_usage_events', 'wenjuan_demo_maintenance']) {
       expect(batch).toContain(`create table if not exists ${table}`);
@@ -53,7 +55,7 @@ describe('sql client pool config', () => {
     });
 
     await expect(ensureSqlSchema()).resolves.toBeUndefined();
-    expect(query).toHaveBeenCalledTimes(8);
+    expect(query).toHaveBeenCalledTimes(10);
     expect(query.mock.calls[0][0]).toContain('create table if not exists wenjuan_surveys');
     expect(query.mock.calls[1][0]).toContain('create table if not exists wenjuan_surveys');
   });
@@ -69,7 +71,7 @@ describe('sql client pool config', () => {
     });
 
     await expect(ensureSqlSchema()).resolves.toBeUndefined();
-    expect(query).toHaveBeenCalledTimes(9);
+    expect(query).toHaveBeenCalledTimes(11);
     expect(query.mock.calls[0][0]).toContain('create table if not exists wenjuan_surveys');
     expect(query.mock.calls[1][0]).toContain('create table if not exists wenjuan_surveys');
     expect(query.mock.calls[2][0]).toContain('create table if not exists wenjuan_surveys');

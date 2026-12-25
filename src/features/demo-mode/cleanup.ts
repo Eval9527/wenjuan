@@ -26,6 +26,13 @@ export type DemoCleanupResult =
 
 const LAST_CLEANUP_KEY = 'last_cleanup_utc_day';
 const DAY_MS = 24 * 60 * 60 * 1000;
+let lastCleanedUtcDay: string | null = null;
+let cleanupInProgress: Promise<DemoCleanupResult> | null = null;
+
+export function resetDemoCleanupCacheForTests() {
+  lastCleanedUtcDay = null;
+  cleanupInProgress = null;
+}
 
 function toUtcDay(now: Date) {
   return now.toISOString().slice(0, 10);
@@ -56,27 +63,43 @@ async function markCleanupCompleted(today: string, now: Date) {
 
 export async function runDemoDataCleanupIfNeeded(now = new Date()): Promise<DemoCleanupResult> {
   const config = getDemoModeConfig();
+  const cutoff = toCutoff(now, config.dataTtlDays);
   if (!config.enabled) {
-    return {
-      cleaned: false,
-      reason: 'demo-disabled',
-      deletedUsageEvents: 0,
-      cutoff: toCutoff(now, config.dataTtlDays)
-    };
+    return { cleaned: false, reason: 'demo-disabled', deletedUsageEvents: 0, cutoff };
   }
 
-  await ensureSqlSchema();
-
   const today = toUtcDay(now);
+  // Concurrent cold requests must not each delete a batch of surveys.
+  while (cleanupInProgress) {
+    await cleanupInProgress;
+  }
+  if (lastCleanedUtcDay === today) {
+    return { cleaned: false, reason: 'already-cleaned-today', deletedUsageEvents: 0, cutoff };
+  }
+
+  cleanupInProgress = checkAndCleanDemoData(now, today, cutoff, config);
+  try {
+    const result = await cleanupInProgress;
+    lastCleanedUtcDay = today;
+    return result;
+  } finally {
+    cleanupInProgress = null;
+  }
+}
+
+async function checkAndCleanDemoData(
+  now: Date,
+  today: string,
+  cutoff: string,
+  config: ReturnType<typeof getDemoModeConfig>
+): Promise<DemoCleanupResult> {
+  await ensureSqlSchema();
   const previous = await sql<{ value: string }>(
     'select value from wenjuan_demo_maintenance where key = $1 limit 1',
     [LAST_CLEANUP_KEY]
   );
 
-  const alreadyCleanedToday = previous.rows[0]?.value === today;
-
-  const cutoff = toCutoff(now, config.dataTtlDays);
-  if (alreadyCleanedToday) {
+  if (previous.rows[0]?.value === today) {
     return { cleaned: false, reason: 'already-cleaned-today', deletedUsageEvents: 0, cutoff };
   }
 

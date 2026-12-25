@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 
 const submittedCookieValues = vi.hoisted(() => new Map<string, string>());
@@ -273,7 +274,7 @@ describe('survey lifecycle UI', () => {
     await createPublishedSurvey('closed-page', '已关闭的活动报名');
     await setSurveyCollectionClosed('closed-page', true);
 
-    render(await FillSurveyPage({ params: Promise.resolve({ surveyId: 'closed-page' }) }));
+    render(await resolveServerComponent(FillSurveyPage({ params: Promise.resolve({ surveyId: 'closed-page' }) })));
 
     expect(screen.getByText('已关闭的活动报名')).toBeInTheDocument();
     expect(screen.getByText('这份问卷已停止收集，暂不再接收新答卷。')).toBeInTheDocument();

@@ -13,7 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
 
   try {
     const demoContext = await getDemoRequestContext(request);
-    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+    const access = demoContext ? await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext)) : 'manage';
 
     if (access === 'denied') {
       return surveyForbiddenResponse(demoContext);

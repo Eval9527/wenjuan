@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState, type DragEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   closestCenter,
   DndContext,
@@ -53,11 +53,11 @@ function hasPaletteBlockDrag(dataTransfer: DataTransfer) {
     isPaletteBlockType(dataTransfer.getData(PALETTE_BLOCK_DRAG_TYPE));
 }
 
-function SortableCanvasBlockCard({
+const SortableCanvasBlockCard = memo(function SortableCanvasBlockCard({
   block,
   questionNumber,
   logicLabel,
-  selectedBlockId,
+  isSelected,
   onSelect,
   readOnly,
   registerCanvasElement
@@ -65,7 +65,7 @@ function SortableCanvasBlockCard({
   block: SurveyBlock;
   questionNumber?: number;
   logicLabel?: string;
-  selectedBlockId: string | null;
+  isSelected: boolean;
   onSelect: (blockId: string) => void;
   readOnly: boolean;
   registerCanvasElement: (blockId: string, element: HTMLElement | null) => void;
@@ -80,13 +80,15 @@ function SortableCanvasBlockCard({
     transition,
     isDragging
   } = useSortable({ id: block.id, disabled: readOnly });
-  const isSelected = selectedBlockId === block.id;
   const displayLabel = getBlockDisplayText(block);
 
-  function setCanvasNode(node: HTMLElement | null) {
-    setNodeRef(node);
-    registerCanvasElement(block.id, node);
-  }
+  const setCanvasNode = useCallback(
+    (node: HTMLElement | null) => {
+      setNodeRef(node);
+      registerCanvasElement(block.id, node);
+    },
+    [block.id, registerCanvasElement, setNodeRef]
+  );
 
   return (
     <article
@@ -145,7 +147,7 @@ function SortableCanvasBlockCard({
       <Renderer block={block} mode="editor-preview" questionNumber={questionNumber} />
     </article>
   );
-}
+});
 
 export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
   const survey = useEditorStore((state) => state.survey);
@@ -188,14 +190,14 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
     moveBlock(String(event.active.id), resolution.targetBlockId);
   }
 
-  function registerCanvasElement(blockId: string, element: HTMLElement | null) {
+  const registerCanvasElement = useCallback((blockId: string, element: HTMLElement | null) => {
     if (!element) {
       canvasElementRefs.current.delete(blockId);
       return;
     }
 
     canvasElementRefs.current.set(blockId, element);
-  }
+  }, []);
 
   function handlePaletteDragOver(event: DragEvent<HTMLDivElement>) {
     if (readOnly || !hasPaletteBlockDrag(event.dataTransfer)) {
@@ -278,6 +280,8 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
     });
   }, [selectedBlockId, survey.blocks.length]);
 
+  const sortableIds = useMemo(() => survey.blocks.map((block) => block.id), [survey.blocks]);
+
   return (
     <main className="editor-canvas-stage" onClick={() => {
       if (!readOnly) {
@@ -295,7 +299,7 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
       >
         {survey.blocks.length ? (
           <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd} sensors={sensors}>
-            <SortableContext items={survey.blocks.map((block) => block.id)} strategy={verticalListSortingStrategy}>
+            <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
               <div className="editor-canvas-list" data-testid="editor-canvas-list">
                 {(() => {
                   let questionIndex = 0;
@@ -315,12 +319,12 @@ export function SurveyCanvas({ readOnly = false }: { readOnly?: boolean }) {
                         ) : null}
                         <SortableCanvasBlockCard
                           block={block}
+                          isSelected={selectedBlockId === block.id}
                           logicLabel={logicLabel}
                           onSelect={selectBlock}
                           questionNumber={questionNumber}
                           readOnly={readOnly}
                           registerCanvasElement={registerCanvasElement}
-                          selectedBlockId={selectedBlockId}
                         />
                       </Fragment>
                     );

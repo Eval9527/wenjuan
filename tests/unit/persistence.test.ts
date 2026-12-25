@@ -6,8 +6,12 @@ import { DEMO_SAMPLE_OWNER_ID } from '@/features/demo-mode/samples';
 import * as sqlClient from '@/features/persistence/sql-client';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import {
+  countSurveyResponses,
+  duplicateSurvey,
   getPublishedSurvey,
+  getPublishedSurveyWithMeta,
   getLatestSurveyDraft,
+  getSurveyMeta,
   getSurveyWorkspaceSnapshot,
   listSurveyDrafts,
   listSurveyDraftsByOwners,
@@ -23,6 +27,45 @@ describe('survey repository', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('reads metadata, a frozen publication with totals, or a count in one query each', async () => {
+    const surveyId = 'demo';
+    expect(await getSurveyMeta(surveyId)).toBeNull();
+    expect(await getPublishedSurveyWithMeta(surveyId)).toBeNull();
+    expect(await countSurveyResponses(surveyId)).toBe(0);
+    const document = createEmptySurvey({ id: surveyId });
+    await saveSurveyDraft({ surveyId, version: 1, document, ownerVisitorId: 'alice' });
+    expect(await getSurveyMeta(surveyId)).toEqual({
+      surveyId, ownerVisitorId: 'alice', publishedVersion: null, closedAt: null
+    });
+    expect(await getPublishedSurveyWithMeta(surveyId)).toEqual({
+      ownerVisitorId: 'alice', published: null, responseCount: 0
+    });
+
+    const published = await publishSurveyDraft(surveyId);
+    const query = vi.spyOn(sqlClient, 'sql');
+    await submitSurveyResponse(surveyId, {}, { published });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('insert into wenjuan_responses');
+
+    const closed = await setSurveyCollectionClosed(surveyId, true);
+    await expect(submitSurveyResponse(surveyId, {}, { published })).rejects.toMatchObject({ code: 'SURVEY_CLOSED' });
+    await saveSurveyDraft({ surveyId, version: 2, document: { ...document, title: '草稿' } });
+    expect((await duplicateSurvey(surveyId)).document.title).toBe(`${document.title} 副本`);
+
+    query.mockClear();
+    expect(await getSurveyMeta(surveyId)).toEqual({
+      surveyId, ownerVisitorId: 'alice', publishedVersion: 1, closedAt: closed?.closedAt
+    });
+    expect(await getPublishedSurveyWithMeta(surveyId)).toEqual({
+      ownerVisitorId: 'alice', published: { ...published, closedAt: closed?.closedAt }, responseCount: 1
+    });
+    expect(await countSurveyResponses(surveyId)).toBe(1);
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(query.mock.calls[0][0]).not.toContain('document');
+    expect(query.mock.calls[1][0]).not.toMatch(/draft_document|answers/);
+    expect(query.mock.calls[2][0]).toContain('count(*)');
   });
 
   it('loads ownership, the draft, a frozen publication and only the response count in one query', async () => {

@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import SurveyDataPage from '@/app/surveys/[surveyId]/data/page';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
@@ -55,9 +56,11 @@ describe('SurveyDataPage', () => {
     });
 
     render(
-      await SurveyDataPage({
-        params: Promise.resolve({ surveyId: 'demo' })
-      })
+      await resolveServerComponent(
+        SurveyDataPage({
+          params: Promise.resolve({ surveyId: 'demo' })
+        })
+      )
     );
 
     expect(screen.getByRole('heading', { name: '睡眠质量调查' })).toBeInTheDocument();

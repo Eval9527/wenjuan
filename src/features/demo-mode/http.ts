@@ -22,11 +22,12 @@ export async function getDemoRequestContext(request: Request): Promise<DemoReque
     return null;
   }
 
-  await runDemoDataCleanupIfNeeded();
-  await ensureDemoSamples();
-
-  const visitor = await getOrCreateSignedVisitor(request);
-  const ipHash = await getIpHash(request);
+  const [visitor, ipHash] = await Promise.all([
+    getOrCreateSignedVisitor(request),
+    getIpHash(request),
+    runDemoDataCleanupIfNeeded(),
+    ensureDemoSamples()
+  ]);
 
   return {
     enabled: true,

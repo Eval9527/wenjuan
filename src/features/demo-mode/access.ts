@@ -55,7 +55,7 @@ export function getScopeOwnerVisitorId(scope: SurveyScope) {
   return scope.isolated ? scope.visitorId : null;
 }
 
-function accessForOwner(ownerVisitorId: string | null, scope: SurveyScope) {
+export function accessForOwner(ownerVisitorId: string | null, scope: SurveyScope) {
   if (!scope.isolated) {
     return 'manage';
   }

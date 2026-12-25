@@ -1,4 +1,4 @@
-import { getRouteSurveyScope, resolveSurveyAccess, surveyForbiddenResponse } from '@/features/demo-mode/access';
+import { accessForOwner, getRouteSurveyScope, surveyForbiddenResponse } from '@/features/demo-mode/access';
 import {
   demoQuotaResponse,
   getDemoRequestContext,
@@ -7,7 +7,7 @@ import {
 } from '@/features/demo-mode/http';
 import { assertSurveyCreateQuota, recordSurveyCreateUsage } from '@/features/demo-mode/quota';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { duplicateSurvey } from '@/features/persistence/repository';
+import { duplicateSurveyDocument, getSurveyCopySource } from '@/features/persistence/repository';
 
 export async function POST(request: Request, { params }: { params: Promise<{ surveyId: string }> }) {
   const { surveyId } = await params;
@@ -16,7 +16,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
   try {
     demoContext = await getDemoRequestContext(request);
 
-    if ((await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext))) === 'denied') {
+    const source = await getSurveyCopySource(surveyId);
+    if (source && accessForOwner(source.ownerVisitorId, getRouteSurveyScope(demoContext)) === 'denied') {
       return surveyForbiddenResponse(demoContext);
     }
 
@@ -27,7 +28,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
       });
     }
 
-    const duplicated = await duplicateSurvey(surveyId, { ownerVisitorId: demoContext?.visitorId ?? null });
+    if (!source) {
+      return jsonWithDemoContext({ error: 'Survey draft not found' }, { status: 404 }, demoContext);
+    }
+    const duplicated = await duplicateSurveyDocument(source.document, demoContext?.visitorId ?? null);
 
     if (demoContext) {
       await recordSurveyCreateUsage({
@@ -47,10 +51,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ sur
     const quotaResponse = demoQuotaResponse(error, demoContext);
     if (quotaResponse) {
       return quotaResponse;
-    }
-
-    if (error instanceof Error && error.message === 'Survey draft not found') {
-      return jsonWithDemoContext({ error: 'Survey draft not found' }, { status: 404 }, demoContext);
     }
 
     if (isDatabaseUnavailableError(error)) {

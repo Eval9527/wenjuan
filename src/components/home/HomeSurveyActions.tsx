@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { startTransition, useContext, useEffect, useRef, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 
 export function HomeSurveyActions({
@@ -29,6 +30,7 @@ export function HomeSurveyActions({
   const [shareOpen, setShareOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const router = useContext(AppRouterContext);
 
   const fillPath = `/f/${surveyId}`;
   const dataPath = `/surveys/${surveyId}/data`;
@@ -82,7 +84,12 @@ export function HomeSurveyActions({
       }
 
       const payload = await response.json();
-      window.location.href = `/editor/${payload.surveyId}`;
+      const targetPath = `/editor/${payload.surveyId}`;
+      if (router) {
+        router.push(targetPath);
+      } else {
+        window.location.href = targetPath;
+      }
     } catch {
       setActionMessage('复制问卷失败');
       setTimeout(() => setActionMessage(''), 2000);
@@ -107,7 +114,14 @@ export function HomeSurveyActions({
         throw new Error('Survey status update failed');
       }
 
-      window.location.reload();
+      if (router) {
+        startTransition(() => {
+          router.refresh();
+        });
+        setIsTogglingClosed(false);
+      } else {
+        window.location.reload();
+      }
     } catch {
       setActionMessage(closed ? '恢复收集失败' : '停止收集失败');
       setTimeout(() => setActionMessage(''), 2000);
@@ -132,7 +146,14 @@ export function HomeSurveyActions({
         throw new Error('Survey delete failed');
       }
 
-      window.location.reload();
+      if (router) {
+        startTransition(() => {
+          router.refresh();
+        });
+        setIsDeleting(false);
+      } else {
+        window.location.reload();
+      }
     } catch {
       setActionMessage('删除问卷失败');
       setTimeout(() => setActionMessage(''), 2000);

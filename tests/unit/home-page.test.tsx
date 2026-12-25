@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import HomePage from '@/app/page';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
@@ -50,7 +52,7 @@ describe('HomePage', () => {
       document: draftOnlySurvey
     });
 
-    render(await HomePage({} as never));
+    render(await resolveServerComponent(HomePage({} as never)));
 
     const totalCard = screen.getByText('全部问卷').closest('a');
     const publishedCardSummary = screen.getByText('已发布').closest('a');
@@ -117,7 +119,7 @@ describe('HomePage', () => {
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
 
-    const firstRender = render(await HomePage({} as never));
+    const firstRender = render(await resolveServerComponent(HomePage({} as never)));
 
     expect(screen.queryByText('问卷 1')).not.toBeInTheDocument();
     expect(screen.getByText('问卷 2')).toBeInTheDocument();
@@ -125,5 +127,14 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: '查看全部' })).toHaveAttribute('href', '/surveys');
 
     firstRender.unmount();
+  });
+
+  it('streams the survey list inside a Suspense boundary so the hero shell renders immediately', () => {
+    const shell = HomePage({} as never);
+    const html = renderToStaticMarkup(shell);
+
+    expect(html).toContain('智能生成 · 在线编辑 · 一键发布');
+    expect(html).toContain('生成问卷');
+    expect(html).toContain('正在加载问卷数据');
   });
 });

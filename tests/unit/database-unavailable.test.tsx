@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import HomePage from '@/app/page';
 import SurveysPage from '@/app/surveys/page';
 import FillSurveyPage from '@/app/f/[surveyId]/page';
@@ -26,7 +27,7 @@ describe('database unavailable fallback', () => {
   });
 
   it('keeps the homepage renderable with a friendly service notice', async () => {
-    render(await HomePage({} as never));
+    render(await resolveServerComponent(HomePage({} as never)));
 
     expect(screen.getByRole('heading', { name: '演示数据库暂时不可用' })).toBeInTheDocument();
     expect(screen.getByText(/当前无法读取问卷数据/)).toBeInTheDocument();
@@ -35,7 +36,7 @@ describe('database unavailable fallback', () => {
   });
 
   it('keeps the survey center renderable with the same friendly notice', async () => {
-    render(await SurveysPage({} as never));
+    render(await resolveServerComponent(SurveysPage({} as never)));
 
     expect(screen.getByRole('heading', { name: '演示数据库暂时不可用' })).toBeInTheDocument();
     expect(screen.getByText(/可能正在恢复或需要重新初始化/)).toBeInTheDocument();
@@ -44,7 +45,7 @@ describe('database unavailable fallback', () => {
 
   it('keeps public fill and data pages from surfacing a server exception digest', async () => {
     const params = Promise.resolve({ surveyId: 'demo' });
-    const fillRender = render(await FillSurveyPage({ params }));
+    const fillRender = render(await resolveServerComponent(FillSurveyPage({ params })));
 
     expect(screen.getByRole('heading', { name: '问卷暂时无法访问' })).toBeInTheDocument();
     expect(screen.getByText(/请稍后再试或联系问卷发布者/)).toBeInTheDocument();
@@ -54,9 +55,11 @@ describe('database unavailable fallback', () => {
     fillRender.unmount();
 
     render(
-      await SurveyDataPage({
-        params: Promise.resolve({ surveyId: 'demo' })
-      })
+      await resolveServerComponent(
+        SurveyDataPage({
+          params: Promise.resolve({ surveyId: 'demo' })
+        })
+      )
     );
 
     expect(screen.getByRole('heading', { name: '无法加载分析数据' })).toBeInTheDocument();

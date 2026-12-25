@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/layout/SiteHeader';
@@ -63,7 +64,45 @@ function getSurveyCenterHref(status: string) {
   return status === 'all' ? '/surveys' : `/surveys?status=${status}`;
 }
 
-export default async function HomePage({
+function HomeSurveysSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="正在加载问卷数据" className="flex flex-col gap-10" role="status">
+      <section className="grid gap-3 md:grid-cols-3 md:gap-4">
+        {[0, 1, 2].map((item) => (
+          <div
+            className="flex h-[68px] animate-pulse items-center justify-between rounded-xl border border-black/[0.07] bg-white px-5 py-4"
+            key={item}
+          >
+            <div className="h-4 w-16 rounded bg-[#eceae4]" />
+            <div className="h-7 w-10 rounded-md bg-[#e6e4de]" />
+          </div>
+        ))}
+      </section>
+
+      <section className="flex flex-col gap-4" id="recent-surveys">
+        <div className="flex items-center justify-between border-b border-black/[0.07] pb-3">
+          <h2 className="m-0 text-[17px] font-semibold tracking-tight text-[#141413]">最近问卷</h2>
+        </div>
+        <div className="flex flex-col gap-3">
+          {[0, 1, 2].map((item) => (
+            <div
+              className="flex h-[88px] animate-pulse items-center justify-between rounded-xl border border-black/[0.08] bg-white p-5"
+              key={item}
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="h-4 w-48 rounded bg-[#e6e4de]" />
+                <div className="h-3 w-36 rounded bg-[#f0eee9]" />
+              </div>
+              <div className="h-8 w-24 rounded-lg bg-[#eceae4]" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+async function HomeSurveysSection({
   searchParams
 }: {
   searchParams?: Promise<{ view?: string; status?: string }>;
@@ -78,7 +117,7 @@ export default async function HomePage({
     surveys = await listSurveysInScope(scope);
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
-      return <DatabaseUnavailableNotice retryHref="/" showHomeAction={false} />;
+      return <DatabaseUnavailableNotice inline retryHref="/" showHomeAction={false} />;
     }
 
     throw error;
@@ -93,11 +132,133 @@ export default async function HomePage({
   const statusMeta = getStatusMeta(status);
 
   return (
+    <>
+      {/* 数据看板 */}
+      <section className="grid gap-3 md:grid-cols-3 md:gap-4">
+        {[
+          { label: '全部问卷', value: totalSurveys, href: '/surveys' },
+          { label: '已发布', value: publishedSurveys, href: '/surveys?status=published' },
+          { label: '累计答卷', value: totalResponses, href: '/surveys?status=responded' }
+        ].map((item) => (
+          <Link
+            className="group flex items-center justify-between rounded-xl border border-black/[0.07] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_14px_rgba(20,20,19,0.06)]"
+            href={item.href}
+            key={item.label}
+          >
+            <span className="text-[14px] font-medium text-[#57534e] transition-colors group-hover:text-[#141413]">
+              {item.label}
+            </span>
+            <strong className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[#141413]">
+              {item.value}
+            </strong>
+          </Link>
+        ))}
+      </section>
+
+      {/* 问卷列表 */}
+      <section className="flex flex-col gap-4" id="recent-surveys">
+        <div className="flex items-center justify-between border-b border-black/[0.07] pb-3">
+          <div className="flex items-center gap-2.5">
+            <h2 className="m-0 text-[17px] font-semibold tracking-tight text-[#141413]">
+              最近问卷
+            </h2>
+            {status !== 'all' ? (
+              <span className="inline-flex items-center rounded-full border border-[#4f46e5]/20 bg-[#eef2ff] px-2.5 py-0.5 text-[11px] font-medium text-[#4338ca]">
+                筛选中
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-3">
+            {filteredSurveys.length > 5 ? (
+              <Link
+                className="text-sm font-medium text-[#4f46e5] transition-colors hover:text-[#3730a3] hover:underline"
+                href={getSurveyCenterHref(status)}
+              >
+                查看全部
+              </Link>
+            ) : null}
+          </div>
+        </div>
+
+        {visibleSurveys.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            {visibleSurveys.map((survey) => {
+              const isFull =
+                Boolean(survey.publishedVersion) &&
+                responseLimit !== null &&
+                survey.responseCount >= responseLimit;
+              const isCollecting = Boolean(survey.publishedVersion) && !survey.closedAt && !isFull;
+
+              return (
+                <article
+                  className="flex flex-col gap-4 rounded-xl border border-black/[0.08] bg-white p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_16px_rgba(20,20,19,0.05)] md:flex-row md:items-center md:justify-between"
+                  key={survey.surveyId}
+                >
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {isCollecting ? (
+                        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                      ) : null}
+                      <strong className="text-[16px] font-semibold tracking-tight text-[#141413]">
+                        {survey.title}
+                      </strong>
+                      <SurveyStatusChips responseLimit={responseLimit} survey={survey} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#78716c]">
+                      <span>更新于 {formatUpdatedAt(survey.updatedAt)}</span>
+                      {survey.publishedVersion ? (
+                        <span className="tabular-nums">当前版本 v{survey.currentVersion}</span>
+                      ) : null}
+                      <span className="tabular-nums">答卷: {survey.responseCount} 份</span>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0">
+                    <HomeSurveyActions
+                      closed={Boolean(survey.closedAt)}
+                      full={isFull}
+                      isSample={Boolean(survey.isSample)}
+                      published={Boolean(survey.publishedVersion)}
+                      responseCount={survey.responseCount}
+                      surveyId={survey.surveyId}
+                      title={survey.title}
+                    />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/15 bg-white/60 py-16 text-center">
+            <strong className="text-[16px] font-medium text-[#141413]">还没有可展示的问卷</strong>
+            <p className="mt-2 mb-0 text-[14px] text-[#57534e]">{statusMeta.empty}</p>
+            {status === 'all' ? (
+              <Link
+                className="mt-5 inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
+                href="/new"
+              >
+                立即创建
+              </Link>
+            ) : null}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+export default function HomePage({
+  searchParams
+}: {
+  searchParams?: Promise<{ view?: string; status?: string }>;
+}) {
+  return (
     <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
       <SiteHeader active="home" />
 
       <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-10 px-4 py-8 md:px-8 md:py-12">
-        {/* 顶部 AI 交互区 */}
+        {/* 顶部 AI 交互区：不依赖数据库，首包立即可交互 */}
         <section className="flex flex-col items-center justify-center gap-6 pt-4 pb-2 md:pt-8 md:pb-4">
           <div className="max-w-2xl text-center">
             <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-black/[0.08] bg-white px-3 py-1 text-[12px] font-medium text-[#57534e] shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
@@ -128,117 +289,10 @@ export default async function HomePage({
           </div>
         </section>
 
-        {/* 数据看板 */}
-        <section className="grid gap-3 md:grid-cols-3 md:gap-4">
-          {[
-            { label: '全部问卷', value: totalSurveys, href: '/surveys' },
-            { label: '已发布', value: publishedSurveys, href: '/surveys?status=published' },
-            { label: '累计答卷', value: totalResponses, href: '/surveys?status=responded' }
-          ].map((item) => (
-            <Link
-              className="group flex items-center justify-between rounded-xl border border-black/[0.07] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_14px_rgba(20,20,19,0.06)]"
-              href={item.href}
-              key={item.label}
-            >
-              <span className="text-[14px] font-medium text-[#57534e] transition-colors group-hover:text-[#141413]">
-                {item.label}
-              </span>
-              <strong className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[#141413]">
-                {item.value}
-              </strong>
-            </Link>
-          ))}
-        </section>
-
-        {/* 问卷列表 */}
-        <section className="flex flex-col gap-4" id="recent-surveys">
-          <div className="flex items-center justify-between border-b border-black/[0.07] pb-3">
-            <div className="flex items-center gap-2.5">
-              <h2 className="m-0 text-[17px] font-semibold tracking-tight text-[#141413]">
-                最近问卷
-              </h2>
-              {status !== 'all' ? (
-                <span className="inline-flex items-center rounded-full border border-[#4f46e5]/20 bg-[#eef2ff] px-2.5 py-0.5 text-[11px] font-medium text-[#4338ca]">
-                  筛选中
-                </span>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-3">
-              {filteredSurveys.length > 5 ? (
-                <Link
-                  className="text-sm font-medium text-[#4f46e5] transition-colors hover:text-[#3730a3] hover:underline"
-                  href={getSurveyCenterHref(status)}
-                >
-                  查看全部
-                </Link>
-              ) : null}
-            </div>
-          </div>
-
-          {visibleSurveys.length > 0 ? (
-            <div className="flex flex-col gap-3">
-              {visibleSurveys.map((survey) => {
-                const isFull =
-                  Boolean(survey.publishedVersion) &&
-                  responseLimit !== null &&
-                  survey.responseCount >= responseLimit;
-                const isCollecting = Boolean(survey.publishedVersion) && !survey.closedAt && !isFull;
-
-                return (
-                  <article
-                    className="flex flex-col gap-4 rounded-xl border border-black/[0.08] bg-white p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-black/15 hover:shadow-[0_4px_16px_rgba(20,20,19,0.05)] md:flex-row md:items-center md:justify-between"
-                    key={survey.surveyId}
-                  >
-                    <div className="flex min-w-0 flex-col gap-2">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {isCollecting ? (
-                          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                        ) : null}
-                        <strong className="text-[16px] font-semibold tracking-tight text-[#141413]">
-                          {survey.title}
-                        </strong>
-                        <SurveyStatusChips responseLimit={responseLimit} survey={survey} />
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#78716c]">
-                        <span>更新于 {formatUpdatedAt(survey.updatedAt)}</span>
-                        {survey.publishedVersion ? (
-                          <span className="tabular-nums">当前版本 v{survey.currentVersion}</span>
-                        ) : null}
-                        <span className="tabular-nums">答卷: {survey.responseCount} 份</span>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0">
-                      <HomeSurveyActions
-                        closed={Boolean(survey.closedAt)}
-                        full={isFull}
-                        isSample={Boolean(survey.isSample)}
-                        published={Boolean(survey.publishedVersion)}
-                        responseCount={survey.responseCount}
-                        surveyId={survey.surveyId}
-                        title={survey.title}
-                      />
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/15 bg-white/60 py-16 text-center">
-              <strong className="text-[16px] font-medium text-[#141413]">还没有可展示的问卷</strong>
-              <p className="mt-2 mb-0 text-[14px] text-[#57534e]">{statusMeta.empty}</p>
-              {status === 'all' ? (
-                <Link
-                  className="mt-5 inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-[#141413] transition-colors hover:border-black/20 hover:bg-[#f7f6f3]"
-                  href="/new"
-                >
-                  立即创建
-                </Link>
-              ) : null}
-            </div>
-          )}
-        </section>
+        {/* 数据看板与最近问卷：局部流式渲染 */}
+        <Suspense fallback={<HomeSurveysSkeleton />}>
+          <HomeSurveysSection searchParams={searchParams} />
+        </Suspense>
       </main>
     </div>
   );

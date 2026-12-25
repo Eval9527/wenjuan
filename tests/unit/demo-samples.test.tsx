@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import { GET as listSurveys } from '@/app/api/surveys/route';
 import { GET as getSurvey, PUT as putSurvey } from '@/app/api/surveys/[surveyId]/route';
@@ -177,7 +178,7 @@ describe('demo sample surveys', () => {
 
     cookieValues.set(DEMO_VISITOR_COOKIE_NAME, buildSignedVisitorCookieValue('vis_reader'));
     const { default: SurveyDataPage } = await import('@/app/surveys/[surveyId]/data/page');
-    const html = renderToStaticMarkup(await SurveyDataPage({ params: Promise.resolve({ surveyId: COLLECTING }) }));
+    const html = renderToStaticMarkup(await resolveServerComponent(SurveyDataPage({ params: Promise.resolve({ surveyId: COLLECTING }) })));
 
     expect(api.status).toBe(200);
     expect(apiBody).not.toContain('不应公开的文本');
@@ -191,8 +192,8 @@ describe('demo sample surveys', () => {
   it('shows a closed notice instead of the form when a survey is full', async () => {
     cookieValues.clear();
     const { default: FillSurveyPage } = await import('@/app/f/[surveyId]/page');
-    const fullHtml = renderToStaticMarkup(await FillSurveyPage({ params: Promise.resolve({ surveyId: FULL }) }));
-    const openHtml = renderToStaticMarkup(await FillSurveyPage({ params: Promise.resolve({ surveyId: COLLECTING }) }));
+    const fullHtml = renderToStaticMarkup(await resolveServerComponent(FillSurveyPage({ params: Promise.resolve({ surveyId: FULL }) })));
+    const openHtml = renderToStaticMarkup(await resolveServerComponent(FillSurveyPage({ params: Promise.resolve({ surveyId: COLLECTING }) })));
 
     expect(fullHtml).toContain('已收满答卷');
     expect(fullHtml).not.toContain('<form');

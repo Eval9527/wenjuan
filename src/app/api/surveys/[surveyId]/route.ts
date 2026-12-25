@@ -1,4 +1,5 @@
 import {
+  accessForOwner,
   getRouteSurveyScope,
   getSurveyWorkspaceInScope,
   resolveSurveyAccess,
@@ -16,7 +17,7 @@ import { surveyDocumentSchema } from '@/features/survey-schema/schema';
 import { createDatabaseUnavailableResponse, isDatabaseUnavailableError } from '@/features/persistence/errors';
 import {
   deleteSurvey,
-  getPublishedSurvey,
+  getSurveyMeta,
   saveSurveyDraft,
   setSurveyCollectionClosed
 } from '@/features/persistence/repository';
@@ -52,7 +53,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ surv
 
   try {
     demoContext = await getDemoRequestContext(request);
-    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+    const meta = await getSurveyMeta(surveyId);
+    const access = meta ? accessForOwner(meta.ownerVisitorId, getRouteSurveyScope(demoContext)) : 'missing';
 
     if (access === 'denied') {
       return surveyForbiddenResponse(demoContext);
@@ -62,9 +64,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ surv
       return sampleReadOnlyResponse(demoContext);
     }
 
-    const published = await getPublishedSurvey(surveyId);
-
-    if (published) {
+    if (meta?.publishedVersion != null) {
       return jsonWithDemoContext(
         { error: 'Published survey is read only. Duplicate it before editing.' },
         { status: 409 },
@@ -123,7 +123,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ su
 
   try {
     const demoContext = await getDemoRequestContext(request);
-    const access = await resolveSurveyAccess(surveyId, getRouteSurveyScope(demoContext));
+    const meta = await getSurveyMeta(surveyId);
+    if (!meta) {
+      return jsonWithDemoContext({ error: 'Survey not found' }, { status: 404 }, demoContext);
+    }
+    const access = accessForOwner(meta.ownerVisitorId, getRouteSurveyScope(demoContext));
 
     if (access === 'denied') {
       return surveyForbiddenResponse(demoContext);
@@ -133,17 +137,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ su
       return sampleReadOnlyResponse(demoContext);
     }
 
-    if (access === 'missing') {
-      return jsonWithDemoContext({ error: 'Survey not found' }, { status: 404 }, demoContext);
-    }
-
     const body = await request.json().catch(() => null);
     if (typeof body?.closed !== 'boolean') {
       return jsonWithDemoContext({ error: 'Invalid closed status' }, { status: 400 }, demoContext);
     }
 
-    const published = await getPublishedSurvey(surveyId);
-    if (!published) {
+    if (meta.publishedVersion === null) {
       return jsonWithDemoContext({ error: '仅已发布问卷支持停止或恢复收集。' }, { status: 400 }, demoContext);
     }
 

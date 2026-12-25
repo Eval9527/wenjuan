@@ -99,7 +99,7 @@ export async function sql<T extends QueryResultRow = QueryResultRow>(text: strin
 
 export async function ensureSqlSchema() {
   schemaReady ??= (async () => {
-    await sql(`
+    const surveys = `
       create table if not exists wenjuan_surveys (
         survey_id text primary key,
         title text not null,
@@ -113,7 +113,7 @@ export async function ensureSqlSchema() {
         created_at timestamptz not null default now(),
         owner_visitor_id text null
       )
-    `);
+    `;
 
     const addOwner = 'alter table wenjuan_surveys add column if not exists owner_visitor_id text null';
     const addClosedAt = 'alter table wenjuan_surveys add column if not exists closed_at timestamptz null';
@@ -127,6 +127,7 @@ export async function ensureSqlSchema() {
         submitted_at timestamptz not null
       )
     `;
+    const responseIndex = 'create index if not exists wenjuan_responses_survey_submitted_idx on wenjuan_responses (survey_id, submitted_at desc)';
 
     const usageEvents = `
       create table if not exists wenjuan_demo_usage_events (
@@ -138,6 +139,7 @@ export async function ensureSqlSchema() {
         created_at timestamptz not null
       )
     `;
+    const usageIndex = 'create index if not exists wenjuan_demo_usage_events_type_created_idx on wenjuan_demo_usage_events (event_type, created_at)';
 
     const maintenance = `
       create table if not exists wenjuan_demo_maintenance (
@@ -147,21 +149,19 @@ export async function ensureSqlSchema() {
       )
     `;
 
-    // Send static DDL in one more round trip. The index needs the owner column
-    // on older databases, so keep both commands on the same connection in order.
+    // Older databases need the owner column before the corresponding index.
+    const statements = [
+      surveys, addOwner, addClosedAt, ownerIndex, responses, responseIndex, usageEvents, usageIndex, maintenance
+    ];
     if (!testPool) {
-      await sql([addOwner, addClosedAt, ownerIndex, responses, usageEvents, maintenance].join(';\n'));
+      await sql(statements.join(';\n'));
       return;
     }
 
     // The in-memory adapter receives one statement per query.
-    await Promise.all([
-      sql(addOwner).then(() => sql(ownerIndex)),
-      sql(addClosedAt),
-      sql(responses),
-      sql(usageEvents),
-      sql(maintenance)
-    ]);
+    for (const statement of statements) {
+      await sql(statement);
+    }
   })();
 
   try {

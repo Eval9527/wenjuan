@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/layout/SiteHeader';
@@ -5,40 +6,18 @@ import { SurveyAiInsightsPanel } from '@/components/surveys/SurveyAiInsightsPane
 import { SurveyDataToolbar, SurveyRecentResponsesTable } from '@/components/surveys/SurveyDataActions';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { blockDefinitions } from '@/features/block-library/definitions';
-import { getPageSurveyScope, resolveSurveyAccess } from '@/features/demo-mode/access';
+import { accessForOwner, getPageSurveyScope } from '@/features/demo-mode/access';
+import { demoSampleCatalog, ensureDemoSamples } from '@/features/demo-mode/samples';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { getPublishedSurvey, listSurveyResponses } from '@/features/persistence/repository';
+import { getPublishedSurveyWithMeta, listSurveyResponses } from '@/features/persistence/repository';
 import { buildSurveyResponseAnalytics, type QuestionAnalytics } from '@/features/responses/analytics';
 import { redactTextAnswers } from '@/features/responses/redaction';
 
-export async function generateMetadata({
-  params
-}: {
-  params: Promise<{ surveyId: string }>;
-}): Promise<Metadata> {
-  const { surveyId } = await params;
-  let publishedSurvey: Awaited<ReturnType<typeof getPublishedSurvey>>;
-
-  try {
-    publishedSurvey = await getPublishedSurvey(surveyId);
-  } catch (error) {
-    if (isDatabaseUnavailableError(error)) {
-      return {
-        title: '演示数据库暂时不可用',
-        description: '当前无法读取问卷数据，请稍后刷新重试。',
-        robots: { index: false, follow: false }
-      };
-    }
-
-    throw error;
-  }
-
-  return {
-    title: publishedSurvey ? `问卷数据：${publishedSurvey.document.title}` : '问卷数据',
-    description: '查看 Wenjuan 已发布问卷的答卷统计、选项比例、NPS 净推荐值和 AI 洞察。',
-    robots: { index: false, follow: false }
-  };
-}
+export const metadata: Metadata = {
+  title: '问卷数据',
+  description: '查看 Wenjuan 已发布问卷的答卷统计、选项比例、NPS 净推荐值和 AI 洞察。',
+  robots: { index: false, follow: false }
+};
 
 function QuestionTypeBadge({ type }: { type: QuestionAnalytics['type'] }) {
   return <span className="ui-chip">{blockDefinitions[type].questionName}</span>;
@@ -278,42 +257,83 @@ function QuestionCard({ question, hideTextAnswers }: { question: QuestionAnalyti
   );
 }
 
-export default async function SurveyDataPage({
+function SurveyDataSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="正在加载问卷数据" className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-8 md:px-8 md:py-10" role="status">
+      <div className="ui-surface animate-pulse p-6 md:p-8">
+        <div className="h-3.5 w-36 rounded bg-[#eceae4]" />
+        <div className="mt-4 h-7 w-64 max-w-full rounded-lg bg-[#e6e4de]" />
+        <div className="mt-3 h-4 w-96 max-w-full rounded bg-[#f0eee9]" />
+      </div>
+      <div className="grid gap-4">
+        {[0, 1, 2].map((item) => (
+          <div className="ui-panel animate-pulse p-5 md:p-6" key={item}>
+            <div className="h-5 w-48 rounded bg-[#e6e4de]" />
+            <div className="mt-2 h-3.5 w-32 rounded bg-[#f0eee9]" />
+            <div className="mt-5 space-y-3">
+              <div className="h-2.5 w-full rounded-full bg-[#f0eee9]" />
+              <div className="h-2.5 w-4/5 rounded-full bg-[#f0eee9]" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+async function SurveyDataContent({
   params
 }: {
   params: Promise<{ surveyId: string }>;
 }) {
   const { surveyId } = await params;
-  let publishedSurvey: Awaited<ReturnType<typeof getPublishedSurvey>>;
+  let publishedSurvey: NonNullable<Awaited<ReturnType<typeof getPublishedSurveyWithMeta>>>['published'];
+  let responses: Awaited<ReturnType<typeof listSurveyResponses>>;
   let isPublicSample = false;
 
   try {
-    const access = await resolveSurveyAccess(surveyId, await getPageSurveyScope());
+    const scope = await getPageSurveyScope();
+    if (scope.isolated && demoSampleCatalog.some((sample) => sample.surveyId === surveyId)) {
+      await ensureDemoSamples();
+    }
+
+    const [snapshot, loadedResponses] = await Promise.all([
+      getPublishedSurveyWithMeta(surveyId),
+      listSurveyResponses(surveyId)
+    ]);
+    const access = snapshot ? accessForOwner(snapshot.ownerVisitorId, scope) : 'missing';
     isPublicSample = access === 'read';
 
     if (access === 'denied') {
       return (
-        <DatabaseUnavailableNotice
-          helper=""
-          message="这份问卷属于其他访客，答卷数据只对创建它的浏览器开放。"
-          retryHref="/surveys"
-          showShowcaseAction={false}
-          title="无法查看这份问卷的数据"
-        />
+        <main className="mx-auto flex w-full max-w-[1120px] flex-col px-4 py-8 md:px-8 md:py-10">
+          <DatabaseUnavailableNotice
+            helper=""
+            inline
+            message="这份问卷属于其他访客，答卷数据只对创建它的浏览器开放。"
+            retryHref="/surveys"
+            showShowcaseAction={false}
+            title="无法查看这份问卷的数据"
+          />
+        </main>
       );
     }
 
-    publishedSurvey = await getPublishedSurvey(surveyId);
+    publishedSurvey = snapshot?.published ?? null;
+    responses = loadedResponses;
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return (
-        <DatabaseUnavailableNotice
-          helper=""
-          message="统计数据服务暂时不可用。如果这是你的私有部署版本，请检查 DATABASE_URL 连接配置是否正确。"
-          retryHref={`/surveys/${surveyId}/data`}
-          showShowcaseAction={false}
-          title="无法加载分析数据"
-        />
+        <main className="mx-auto flex w-full max-w-[1120px] flex-col px-4 py-8 md:px-8 md:py-10">
+          <DatabaseUnavailableNotice
+            helper=""
+            inline
+            message="统计数据服务暂时不可用。如果这是你的私有部署版本，请检查 DATABASE_URL 连接配置是否正确。"
+            retryHref={`/surveys/${surveyId}/data`}
+            showShowcaseAction={false}
+            title="无法加载分析数据"
+          />
+        </main>
       );
     }
 
@@ -322,42 +342,19 @@ export default async function SurveyDataPage({
 
   if (!publishedSurvey) {
     return (
-      <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
-        <SiteHeader active="surveys" />
-        <main className="mx-auto flex min-h-[75vh] w-full max-w-[760px] flex-col items-center justify-center px-4 py-12">
-          <section className="ui-panel w-full p-8 text-center">
-            <span className="ui-kicker mb-4">问卷数据</span>
-            <h1 className="m-0 text-[24px] font-[700] text-[#161615]">问卷暂未发布，暂无数据</h1>
-            <p className="mb-0 mt-3 text-sm leading-6 text-[#6e6d68]">
-              发布并收集答卷后，这里会展示每道题的提交数据和比例。
-            </p>
-            <Link className="ui-btn ui-btn-primary mt-5" href="/">
-              返回工作台
-            </Link>
-          </section>
-        </main>
-      </div>
+      <main className="mx-auto flex min-h-[75vh] w-full max-w-[760px] flex-col items-center justify-center px-4 py-12">
+        <section className="ui-panel w-full p-8 text-center">
+          <span className="ui-kicker mb-4">问卷数据</span>
+          <h1 className="m-0 text-[24px] font-[700] text-[#161615]">问卷暂未发布，暂无数据</h1>
+          <p className="mb-0 mt-3 text-sm leading-6 text-[#6e6d68]">
+            发布并收集答卷后，这里会展示每道题的提交数据和比例。
+          </p>
+          <Link className="ui-btn ui-btn-primary mt-5" href="/">
+            返回工作台
+          </Link>
+        </section>
+      </main>
     );
-  }
-
-  let responses: Awaited<ReturnType<typeof listSurveyResponses>>;
-
-  try {
-    responses = await listSurveyResponses(surveyId);
-  } catch (error) {
-    if (isDatabaseUnavailableError(error)) {
-      return (
-        <DatabaseUnavailableNotice
-          helper=""
-          message="统计数据服务暂时不可用。如果这是你的私有部署版本，请检查 DATABASE_URL 连接配置是否正确。"
-          retryHref={`/surveys/${surveyId}/data`}
-          showShowcaseAction={false}
-          title="无法加载分析数据"
-        />
-      );
-    }
-
-    throw error;
   }
 
   const analytics = buildSurveyResponseAnalytics(publishedSurvey.document, responses);
@@ -366,79 +363,91 @@ export default async function SurveyDataPage({
   ).slice(0, 10);
 
   return (
+    <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
+      <header className="ui-surface p-6 md:p-8">
+        <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
+          <div className="space-y-3">
+            <nav aria-label="当前位置" className="flex items-center gap-2 text-xs font-medium text-[#6e6d68]">
+              <Link className="text-[#4f46e5] hover:underline" href="/">
+                首页
+              </Link>
+              <span aria-hidden="true" className="text-black/20">/</span>
+              <Link className="text-[#4f46e5] hover:underline" href="/surveys">
+                问卷中心
+              </Link>
+              <span aria-hidden="true" className="text-black/20">/</span>
+              <span>问卷数据</span>
+            </nav>
+            <div className="space-y-1.5">
+              <h1 className="m-0 text-[28px] font-[700] tracking-tight text-[#161615]">
+                {publishedSurvey.document.title}
+              </h1>
+              <p className="m-0 text-sm leading-6 text-[#6e6d68]">
+                根据已发布版本 v{publishedSurvey.version} 统计，展示每道可答题目的提交数据、比例与分层洞察。
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Link className="ui-btn ui-btn-secondary" href="/surveys">
+                返回问卷中心
+              </Link>
+              <SurveyDataToolbar
+                document={publishedSurvey.document}
+                hideTextAnswers={isPublicSample}
+                responses={responses}
+                surveyId={surveyId}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 rounded-xl border border-black/[0.08] bg-[#faf9f6] px-5 py-3 text-right">
+              <strong className="text-[28px] leading-none tabular-nums text-[#161615]">{analytics.responseCount}</strong>
+              <span className="text-xs text-[#6e6d68]">共 {analytics.responseCount} 份答卷</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <SurveyAiInsightsPanel responseCount={analytics.responseCount} surveyId={surveyId} />
+
+      {analytics.questions.length ? (
+        <div className="grid gap-4">
+          {analytics.questions.map((question) => (
+            <QuestionCard hideTextAnswers={isPublicSample} key={question.blockId} question={question} />
+          ))}
+        </div>
+      ) : (
+        <section className="ui-panel p-6 text-center">
+          <strong className="text-[#161615]">当前问卷还没有可统计题目</strong>
+          <p className="mb-0 mt-2 text-sm text-[#6e6d68]">标题和说明文字不会生成数据卡片。</p>
+        </section>
+      )}
+
+      <section className="ui-panel p-5 md:p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="m-0 text-[17px] font-[650] text-[#161615]">最近提交数据</h2>
+          <span className="text-xs text-[#6e6d68]">最多显示最近 10 条</span>
+        </div>
+        <SurveyRecentResponsesTable
+          document={publishedSurvey.document}
+          isPublicSample={isPublicSample}
+          responses={recentResponses}
+        />
+      </section>
+    </main>
+  );
+}
+
+export default function SurveyDataPage({
+  params
+}: {
+  params: Promise<{ surveyId: string }>;
+}) {
+  return (
     <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
       <SiteHeader active="surveys" />
-      <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
-        <header className="ui-surface p-6 md:p-8">
-          <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
-            <div className="space-y-3">
-              <nav aria-label="当前位置" className="flex items-center gap-2 text-xs font-medium text-[#6e6d68]">
-                <Link className="text-[#4f46e5] hover:underline" href="/">
-                  首页
-                </Link>
-                <span aria-hidden="true" className="text-black/20">/</span>
-                <Link className="text-[#4f46e5] hover:underline" href="/surveys">
-                  问卷中心
-                </Link>
-                <span aria-hidden="true" className="text-black/20">/</span>
-                <span>问卷数据</span>
-              </nav>
-              <div className="space-y-1.5">
-                <h1 className="m-0 text-[28px] font-[700] tracking-tight text-[#161615]">
-                  {publishedSurvey.document.title}
-                </h1>
-                <p className="m-0 text-sm leading-6 text-[#6e6d68]">
-                  根据已发布版本 v{publishedSurvey.version} 统计，展示每道可答题目的提交数据、比例与分层洞察。
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-col items-end gap-3">
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Link className="ui-btn ui-btn-secondary" href="/surveys">
-                  返回问卷中心
-                </Link>
-                <SurveyDataToolbar
-                  document={publishedSurvey.document}
-                  hideTextAnswers={isPublicSample}
-                  responses={responses}
-                  surveyId={surveyId}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5 rounded-xl border border-black/[0.08] bg-[#faf9f6] px-5 py-3 text-right">
-                <strong className="text-[28px] leading-none tabular-nums text-[#161615]">{analytics.responseCount}</strong>
-                <span className="text-xs text-[#6e6d68]">共 {analytics.responseCount} 份答卷</span>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        <SurveyAiInsightsPanel responseCount={analytics.responseCount} surveyId={surveyId} />
-
-        {analytics.questions.length ? (
-          <div className="grid gap-4">
-            {analytics.questions.map((question) => (
-              <QuestionCard hideTextAnswers={isPublicSample} key={question.blockId} question={question} />
-            ))}
-          </div>
-        ) : (
-          <section className="ui-panel p-6 text-center">
-            <strong className="text-[#161615]">当前问卷还没有可统计题目</strong>
-            <p className="mb-0 mt-2 text-sm text-[#6e6d68]">标题和说明文字不会生成数据卡片。</p>
-          </section>
-        )}
-
-        <section className="ui-panel p-5 md:p-6">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="m-0 text-[17px] font-[650] text-[#161615]">最近提交数据</h2>
-            <span className="text-xs text-[#6e6d68]">最多显示最近 10 条</span>
-          </div>
-          <SurveyRecentResponsesTable
-            document={publishedSurvey.document}
-            isPublicSample={isPublicSample}
-            responses={recentResponses}
-          />
-        </section>
-      </main>
+      <Suspense fallback={<SurveyDataSkeleton />}>
+        <SurveyDataContent params={params} />
+      </Suspense>
     </div>
   );
 }

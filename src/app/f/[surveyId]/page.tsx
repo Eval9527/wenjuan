@@ -1,13 +1,23 @@
+import { cache, Suspense } from 'react';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { PublishedSurveyPage } from '@/components/published/PublishedSurveyPage';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { getDemoModeConfig } from '@/features/demo-mode/config';
-import { ensureDemoSamples } from '@/features/demo-mode/samples';
+import { demoSampleCatalog, ensureDemoSamples } from '@/features/demo-mode/samples';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { getPublishedSurvey, listSurveyResponses } from '@/features/persistence/repository';
+import { getPublishedSurveyWithMeta } from '@/features/persistence/repository';
 import { getSurveySubmissionCookieName, getSurveySubmissionCookieValue } from '@/features/responses/submission-cookie';
 
+
+const loadPublishedSurveyForFill = cache(async (surveyId: string) => {
+  const demoConfig = getDemoModeConfig();
+  if (demoConfig.enabled && demoSampleCatalog.some((sample) => sample.surveyId === surveyId)) {
+    await ensureDemoSamples();
+  }
+
+  return getPublishedSurveyWithMeta(surveyId);
+});
 
 export async function generateMetadata({
   params
@@ -15,10 +25,10 @@ export async function generateMetadata({
   params: Promise<{ surveyId: string }>;
 }): Promise<Metadata> {
   const { surveyId } = await params;
-  let publishedSurvey: Awaited<ReturnType<typeof getPublishedSurvey>>;
+  let publishedSurvey: NonNullable<Awaited<ReturnType<typeof getPublishedSurveyWithMeta>>>['published'];
 
   try {
-    publishedSurvey = await getPublishedSurvey(surveyId);
+    publishedSurvey = (await loadPublishedSurveyForFill(surveyId))?.published ?? null;
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
       return {
@@ -54,26 +64,51 @@ export async function generateMetadata({
   };
 }
 
-export default async function FillSurveyPage({
+function FillSurveySkeleton() {
+  return (
+    <main
+      aria-busy="true"
+      aria-label="正在加载问卷"
+      style={{
+        minHeight: '100vh',
+        padding: '36px 24px 64px',
+        background: 'var(--page-bg)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center'
+      }}
+      role="status"
+    >
+      <div className="editor-preview-frame published-survey-frame animate-pulse space-y-6">
+        <div className="mx-auto h-7 w-1/2 rounded-lg bg-[#e6e4de]" />
+        <div className="mx-auto h-3.5 w-2/3 rounded bg-[#f0eee9]" />
+        <div className="space-y-4 border-t border-black/[0.06] pt-6">
+          <div className="h-4 w-1/3 rounded bg-[#e6e4de]" />
+          <div className="h-11 rounded-lg bg-[#f0eee9]" />
+          <div className="h-4 w-2/5 rounded bg-[#e6e4de]" />
+          <div className="h-11 rounded-lg bg-[#f0eee9]" />
+        </div>
+      </div>
+    </main>
+  );
+}
+
+async function FillSurveyContent({
   params
 }: {
   params: Promise<{ surveyId: string }>;
 }) {
   const { surveyId } = await params;
-  let publishedSurvey: Awaited<ReturnType<typeof getPublishedSurvey>>;
+  let publishedSurvey: NonNullable<Awaited<ReturnType<typeof getPublishedSurveyWithMeta>>>['published'];
   let isFull = false;
 
   try {
     const demoConfig = getDemoModeConfig();
+    const snapshot = await loadPublishedSurveyForFill(surveyId);
+    publishedSurvey = snapshot?.published ?? null;
 
-    if (demoConfig.enabled) {
-      await ensureDemoSamples();
-    }
-
-    publishedSurvey = await getPublishedSurvey(surveyId);
-
-    if (publishedSurvey && demoConfig.enabled) {
-      isFull = (await listSurveyResponses(surveyId)).length >= demoConfig.maxResponsesPerSurvey;
+    if (snapshot && publishedSurvey && demoConfig.enabled) {
+      isFull = snapshot.responseCount >= demoConfig.maxResponsesPerSurvey;
     }
   } catch (error) {
     if (isDatabaseUnavailableError(error)) {
@@ -154,4 +189,16 @@ export default async function FillSurveyPage({
     cookieStore.get(getSurveySubmissionCookieName(surveyId))?.value === getSurveySubmissionCookieValue();
 
   return <PublishedSurveyPage document={publishedSurvey.document} initialSubmitted={initialSubmitted} surveyId={surveyId} />;
+}
+
+export default function FillSurveyPage({
+  params
+}: {
+  params: Promise<{ surveyId: string }>;
+}) {
+  return (
+    <Suspense fallback={<FillSurveySkeleton />}>
+      <FillSurveyContent params={params} />
+    </Suspense>
+  );
 }

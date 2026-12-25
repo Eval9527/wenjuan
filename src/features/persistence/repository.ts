@@ -149,6 +149,29 @@ export async function getSurveyOwnership(surveyId: string): Promise<{ ownerVisit
   return row ? { ownerVisitorId: row.owner_visitor_id ?? null } : null;
 }
 
+export async function getSurveyMeta(surveyId: string) {
+  await ensureSqlSchema();
+  const result = await sql<{
+    survey_id: string;
+    owner_visitor_id: string | null;
+    published_version: number | null;
+    closed_at: Date | string | null;
+  }>(
+    `select survey_id, owner_visitor_id, published_version, closed_at
+     from wenjuan_surveys where survey_id = $1`,
+    [surveyId]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+
+  return {
+    surveyId: row.survey_id,
+    ownerVisitorId: row.owner_visitor_id,
+    publishedVersion: row.published_version,
+    closedAt: row.closed_at ? toIsoString(row.closed_at) : null
+  };
+}
+
 function toDraftRecord(row: DraftRow): SurveyDraftRecord {
   return {
     surveyId: row.survey_id,
@@ -201,6 +224,36 @@ export async function getPublishedSurvey(surveyId: string): Promise<PublishedSur
   return toPublishedRecord(result.rows[0]);
 }
 
+export async function getPublishedSurveyWithMeta(surveyId: string) {
+  await ensureSqlSchema();
+  const result = await sql<PublishedRow & {
+    owner_visitor_id: string | null;
+    response_count: string | number;
+  }>(
+    `
+      select s.survey_id, s.owner_visitor_id, s.published_version, s.published_document, s.published_at, s.closed_at,
+             coalesce(r.response_count, 0) as response_count
+      from wenjuan_surveys s
+      left join (
+        select survey_id, count(*) as response_count
+        from wenjuan_responses
+        where survey_id = $1
+        group by survey_id
+      ) r on r.survey_id = s.survey_id
+      where s.survey_id = $1
+    `,
+    [surveyId]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+
+  return {
+    ownerVisitorId: row.owner_visitor_id,
+    published: toPublishedRecord(row),
+    responseCount: Number(row.response_count)
+  };
+}
+
 export async function getSurveyWorkspaceSnapshot(surveyId: string): Promise<SurveyWorkspaceSnapshot | null> {
   await ensureSqlSchema();
   // pg-mem requires explicit grouping for every projected survey column.
@@ -233,46 +286,35 @@ export async function getSurveyWorkspaceSnapshot(surveyId: string): Promise<Surv
 
 export async function publishSurveyDraft(surveyId: string): Promise<PublishedSurveyRecord> {
   await ensureSqlSchema();
-
-  const latestDraft = await getLatestSurveyDraft(surveyId);
-  if (!latestDraft) {
-    throw new Error('Survey draft not found');
-  }
-
   const publishedAt = new Date().toISOString();
-  await sql(
+  const result = await sql<{ published_version: number; published_document: SurveyDocument }>(
     `
       update wenjuan_surveys
-      set title = $2,
-          current_version = greatest(current_version, $3),
-          published_version = $3,
-          published_document = $4::jsonb,
-          published_at = $5::timestamptz
+      set title = draft_document ->> 'title',
+          published_version = current_version,
+          published_document = draft_document,
+          published_at = $2::timestamptz
       where survey_id = $1
+      returning published_version, published_document
     `,
-    [surveyId, latestDraft.document.title, latestDraft.version, JSON.stringify(latestDraft.document), publishedAt]
+    [surveyId, publishedAt]
   );
+  const row = result.rows[0];
+  if (!row) throw new Error('Survey draft not found');
 
   return {
     surveyId,
-    version: latestDraft.version,
-    document: latestDraft.document,
+    version: row.published_version,
+    document: row.published_document,
     publishedAt
   };
 }
 
-export async function duplicateSurvey(
-  surveyId: string,
-  options: { ownerVisitorId?: string | null } = {}
-): Promise<SurveyDraftRecord> {
+export async function getSurveyCopySource(surveyId: string) {
   await ensureSqlSchema();
-
-  const result = await sql<{
-    draft_document: SurveyDocument;
-    published_document: SurveyDocument | null;
-  }>(
+  const result = await sql<{ owner_visitor_id: string | null; document: SurveyDocument }>(
     `
-      select draft_document, published_document
+      select owner_visitor_id, coalesce(published_document, draft_document) as document
       from wenjuan_surveys
       where survey_id = $1
       limit 1
@@ -280,12 +322,19 @@ export async function duplicateSurvey(
     [surveyId]
   );
   const row = result.rows[0];
-  const source = row?.published_document ?? row?.draft_document ?? null;
+  return row ? { ownerVisitorId: row.owner_visitor_id, document: row.document } : null;
+}
 
-  if (!source) {
-    throw new Error('Survey draft not found');
-  }
+export async function duplicateSurvey(
+  surveyId: string,
+  options: { ownerVisitorId?: string | null } = {}
+): Promise<SurveyDraftRecord> {
+  const source = await getSurveyCopySource(surveyId);
+  if (!source) throw new Error('Survey draft not found');
+  return duplicateSurveyDocument(source.document, options.ownerVisitorId ?? null);
+}
 
+export async function duplicateSurveyDocument(source: SurveyDocument, ownerVisitorId: string | null) {
   const now = new Date().toISOString();
   const nextSurveyId = createShortSurveyId();
   const document: SurveyDocument = {
@@ -304,7 +353,7 @@ export async function duplicateSurvey(
     surveyId: nextSurveyId,
     version: document.meta.version,
     document,
-    ownerVisitorId: options.ownerVisitorId ?? null
+    ownerVisitorId
   });
 }
 
@@ -361,12 +410,13 @@ export async function setSurveyCollectionClosed(
 
 export async function submitSurveyResponse(
   surveyId: string,
-  answers: Record<string, SurveyResponseValue>
+  answers: Record<string, SurveyResponseValue>,
+  options?: { published?: PublishedSurveyRecord }
 ): Promise<SurveyResponseRecord> {
   await ensureSqlSchema();
 
-  const published = await getPublishedSurvey(surveyId);
-  if (!published) {
+  const published = options?.published ?? await getPublishedSurvey(surveyId);
+  if (!published || published.surveyId !== surveyId) {
     throw new Error('Published survey not found');
   }
 
@@ -382,13 +432,22 @@ export async function submitSurveyResponse(
     submittedAt: new Date().toISOString()
   };
 
-  await sql(
+  // Collection may close while the caller validates answers and checks quotas.
+  const inserted = await sql(
     `
       insert into wenjuan_responses (response_id, survey_id, version, answers, submitted_at)
-      values ($1, $2, $3, $4::jsonb, $5::timestamptz)
+      select $1, survey_id, published_version, $4::jsonb, $5::timestamptz
+      from wenjuan_surveys
+      where survey_id = $2 and published_version = $3 and closed_at is null
+      returning response_id
     `,
     [response.id, response.surveyId, response.version, JSON.stringify(response.answers), response.submittedAt]
   );
+  if (!inserted.rows.length) {
+    const meta = await getSurveyMeta(surveyId);
+    if (meta?.closedAt) throw new SurveyCollectionClosedError();
+    throw new Error('Published survey not found');
+  }
 
   return response;
 }
@@ -433,7 +492,24 @@ export async function deleteSurveyResponses(responseIds: string[]) {
   await sql(`delete from wenjuan_responses where response_id in (${placeholders})`, responseIds);
 }
 
+export async function countSurveyResponses(surveyId: string): Promise<number> {
+  await ensureSqlSchema();
+  const result = await sql<{ count: string | number }>(
+    'select count(*) as count from wenjuan_responses where survey_id = $1',
+    [surveyId]
+  );
+  return Number(result.rows[0].count);
+}
+
 export async function listSurveyResponses(surveyId: string): Promise<SurveyResponseRecord[]> {
+  return querySurveyResponses(surveyId);
+}
+
+export async function listRecentSurveyResponses(surveyId: string, limit: number): Promise<SurveyResponseRecord[]> {
+  return querySurveyResponses(surveyId, limit);
+}
+
+async function querySurveyResponses(surveyId: string, limit?: number): Promise<SurveyResponseRecord[]> {
   await ensureSqlSchema();
 
   const result = await sql<{
@@ -448,8 +524,9 @@ export async function listSurveyResponses(surveyId: string): Promise<SurveyRespo
       from wenjuan_responses
       where survey_id = $1
       order by submitted_at desc
+      ${limit === undefined ? '' : 'limit $2'}
     `,
-    [surveyId]
+    limit === undefined ? [surveyId] : [surveyId, limit]
   );
 
   return result.rows.map((row) => ({

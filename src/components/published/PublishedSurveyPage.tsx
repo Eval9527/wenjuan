@@ -52,6 +52,34 @@ function countAnsweredQuestions(
   return answered;
 }
 
+function areAnswerMapsEqual(
+  left: Record<string, SurveyResponseValue>,
+  right: Record<string, SurveyResponseValue>
+) {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+
+  for (const key of leftKeys) {
+    const a = left[key];
+    const b = right[key];
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+        return false;
+      }
+      for (let i = 0; i < a.length; i += 1) {
+        if (a[i] !== b[i]) return false;
+      }
+    } else if (a !== b) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function PublishedSurveyPage({
   surveyId,
   document,
@@ -70,6 +98,7 @@ export function PublishedSurveyPage({
   const [shareUrl, setShareUrl] = useState('');
   const [closeHint, setCloseHint] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
+  const inputSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCompact = rendererMode === 'published-mobile';
 
   const visibleQuestionIds = useMemo(
@@ -96,13 +125,38 @@ export function PublishedSurveyPage({
     };
   }, []);
 
-  const syncProgress = useCallback(() => {
+  useEffect(() => {
+    return () => {
+      if (inputSyncTimerRef.current) {
+        clearTimeout(inputSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  const syncProgressImmediate = useCallback(() => {
+    if (inputSyncTimerRef.current) {
+      clearTimeout(inputSyncTimerRef.current);
+      inputSyncTimerRef.current = null;
+    }
+
     if (!formRef.current) {
       return;
     }
 
-    setLiveAnswers(toAnswerPayload(new FormData(formRef.current)));
+    const nextAnswers = toAnswerPayload(new FormData(formRef.current));
+    setLiveAnswers((current) => (areAnswerMapsEqual(current, nextAnswers) ? current : nextAnswers));
   }, []);
+
+  const syncProgressDebounced = useCallback(() => {
+    if (inputSyncTimerRef.current) {
+      clearTimeout(inputSyncTimerRef.current);
+    }
+
+    inputSyncTimerRef.current = setTimeout(() => {
+      inputSyncTimerRef.current = null;
+      syncProgressImmediate();
+    }, 120);
+  }, [syncProgressImmediate]);
 
   function handleOpenShare() {
     if (typeof window !== 'undefined') {
@@ -212,8 +266,8 @@ export function PublishedSurveyPage({
             ref={formRef}
             className="published-survey-form"
             data-testid="published-survey-form"
-            onChange={syncProgress}
-            onInput={syncProgress}
+            onChange={syncProgressImmediate}
+            onInput={syncProgressDebounced}
             onSubmit={async (event) => {
               event.preventDefault();
               setIsSubmitting(true);

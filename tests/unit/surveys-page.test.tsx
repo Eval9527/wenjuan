@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { resolveServerComponent } from '../helpers/render-rsc';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import SurveysPage from '@/app/surveys/page';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
@@ -22,7 +23,7 @@ describe('SurveysPage', () => {
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
 
-    render(await SurveysPage({} as never));
+    render(await resolveServerComponent(SurveysPage({} as never)));
 
     expect(screen.getByRole('heading', { name: '问卷中心' })).toBeInTheDocument();
     expect(screen.getByText('集中管理草稿、已发布问卷和答卷数据。')).toBeInTheDocument();
@@ -61,9 +62,11 @@ describe('SurveysPage', () => {
     }
 
     render(
-      await SurveysPage({
-        searchParams: Promise.resolve({ page: '2' })
-      } as never)
+      await resolveServerComponent(
+        SurveysPage({
+          searchParams: Promise.resolve({ page: '2' })
+        } as never)
+      )
     );
 
     expect(screen.getByText('问卷 1')).toBeInTheDocument();
@@ -99,9 +102,11 @@ describe('SurveysPage', () => {
     });
 
     render(
-      await SurveysPage({
-        searchParams: Promise.resolve({ status: 'responded' })
-      } as never)
+      await resolveServerComponent(
+        SurveysPage({
+          searchParams: Promise.resolve({ status: 'responded' })
+        } as never)
+      )
     );
 
     expect(screen.getByText('客户满意度回访')).toBeInTheDocument();

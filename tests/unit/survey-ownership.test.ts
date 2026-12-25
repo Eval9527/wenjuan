@@ -1,15 +1,16 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSqlTestDatabase } from '../helpers/sql-test-db';
 import { GET as listSurveys, POST as createSurvey } from '@/app/api/surveys/route';
-import { GET as getSurvey, PUT as putSurvey } from '@/app/api/surveys/[surveyId]/route';
+import { GET as getSurvey, PATCH as patchSurvey, PUT as putSurvey } from '@/app/api/surveys/[surveyId]/route';
 import { POST as copySurvey } from '@/app/api/surveys/[surveyId]/copy/route';
 import { POST as publishSurvey } from '@/app/api/surveys/[surveyId]/publish/route';
 import { GET as getResponses, POST as postResponse } from '@/app/api/surveys/[surveyId]/responses/route';
 import { listSurveysInScope } from '@/features/demo-mode/access';
 import { buildSignedVisitorCookieValue, DEMO_VISITOR_COOKIE_NAME } from '@/features/demo-mode/visitor';
 import { getLatestSurveyDraft, saveSurveyDraft, type SurveyListItem } from '@/features/persistence/repository';
+import * as sqlClient from '@/features/persistence/sql-client';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import { middleware } from '@/middleware';
 
@@ -55,6 +56,7 @@ describe('demo survey ownership', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const key of DEMO_ENV_KEYS) {
       delete process.env[key];
     }
@@ -90,26 +92,43 @@ describe('demo survey ownership', () => {
     expect((await getLatestSurveyDraft(surveyId))?.document.title).not.toBe('被篡改');
   });
 
-  it('lets the owner manage the survey while anyone can submit a response', async () => {
+  it('lets the owner manage the survey while anyone can submit a response without redundant queries', async () => {
     const surveyId = await createSurveyAs(ALICE);
     const document = { ...createEmptySurvey({ id: surveyId }), title: '活动报名表' };
+    const query = vi.spyOn(sqlClient, 'sql');
 
     const saved = await putSurvey(
       requestAs(ALICE, `/api/surveys/${surveyId}`, { method: 'PUT', body: { document } }),
       paramsFor(surveyId)
     );
+    expect(query).toHaveBeenCalledTimes(2);
+    query.mockClear();
     const published = await publishSurvey(
       requestAs(ALICE, `/api/surveys/${surveyId}/publish`, { method: 'POST' }),
       paramsFor(surveyId)
     );
+    expect(query).toHaveBeenCalledTimes(2);
+    query.mockClear();
     const submitted = await postResponse(
       requestAs(BOB, `/api/surveys/${surveyId}/responses`, { method: 'POST', body: { answers: {} } }),
       paramsFor(surveyId)
     );
+    expect(await submitted.json()).toMatchObject({ responseCount: 1 });
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(query.mock.calls.some(([text]) => /select[^;]*answers/i.test(text))).toBe(false);
+    query.mockClear();
     const copied = await copySurvey(
       requestAs(ALICE, `/api/surveys/${surveyId}/copy`, { method: 'POST' }),
       paramsFor(surveyId)
     );
+    expect(query).toHaveBeenCalledTimes(4);
+    query.mockClear();
+    const closed = await patchSurvey(
+      requestAs(ALICE, `/api/surveys/${surveyId}`, { method: 'PATCH', body: { closed: true } }),
+      paramsFor(surveyId)
+    );
+    expect(closed.status).toBe(200);
+    expect(query).toHaveBeenCalledTimes(2);
     const list = await (await listSurveys(requestAs(ALICE, '/api/surveys'))).json();
 
     expect([saved.status, published.status, submitted.status, copied.status]).toEqual([200, 200, 200, 201]);
