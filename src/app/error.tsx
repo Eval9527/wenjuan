@@ -9,7 +9,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <main className="mx-auto grid min-h-screen w-full max-w-[760px] place-items-center px-4 py-12">
+    <main className="mx-auto grid flex-1 w-full max-w-[760px] place-items-center px-4 py-12">
       <section className="ui-panel w-full p-6 text-center md:p-8">
         <span className="ui-kicker mb-4">服务状态</span>
         <h1 className="m-0 text-[26px] font-[700] tracking-tight text-[#161615]">页面暂时无法加载</h1>

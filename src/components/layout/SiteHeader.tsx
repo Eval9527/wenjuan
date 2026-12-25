@@ -1,8 +1,32 @@
+'use client';
+
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 export type SiteHeaderActive = 'home' | 'surveys' | 'showcase' | 'none';
 
-export function SiteHeader({ active = 'none' }: { active?: SiteHeaderActive }) {
+function shouldHideHeader(pathname: string | null) {
+  if (!pathname) return false;
+  return pathname.startsWith('/editor/') || pathname.startsWith('/f/') || pathname === '/new';
+}
+
+function resolveActiveNav(pathname: string | null, explicit?: SiteHeaderActive): SiteHeaderActive {
+  if (explicit) return explicit;
+  if (!pathname) return 'none';
+  if (pathname === '/') return 'home';
+  if (pathname.startsWith('/surveys')) return 'surveys';
+  if (pathname.startsWith('/showcase')) return 'showcase';
+  return 'none';
+}
+
+export function SiteHeader({ active }: { active?: SiteHeaderActive } = {}) {
+  const pathname = usePathname();
+
+  if (shouldHideHeader(pathname)) {
+    return null;
+  }
+
+  const resolvedActive = resolveActiveNav(pathname, active);
   const navItems: Array<{ key: SiteHeaderActive; href: string; label: string }> = [
     { key: 'surveys', href: '/surveys', label: '问卷中心' },
     { key: 'showcase', href: '/showcase', label: '功能展示' }
@@ -31,7 +55,7 @@ export function SiteHeader({ active = 'none' }: { active?: SiteHeaderActive }) {
 
         <nav aria-label="主导航" className="flex items-center gap-1 sm:gap-1.5">
           {navItems.map((item) => {
-            const isCurrent = item.key === active;
+            const isCurrent = item.key === resolvedActive;
             return (
               <Link
                 aria-current={isCurrent ? 'page' : undefined}

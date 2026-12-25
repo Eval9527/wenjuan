@@ -40,9 +40,9 @@ export function DatabaseUnavailableNotice({
           </Link>
         ) : null}
         {showShowcaseAction ? (
-          <a className="ui-btn ui-btn-secondary" href="/showcase">
+          <Link className="ui-btn ui-btn-secondary" href="/showcase">
             查看功能展示
-          </a>
+          </Link>
         ) : null}
       </div>
       {helper ? (
@@ -62,7 +62,7 @@ export function DatabaseUnavailableNotice({
   }
 
   return (
-    <main className="mx-auto grid min-h-screen w-full max-w-[760px] place-items-center px-4 py-12">
+    <main className="mx-auto grid flex-1 w-full max-w-[760px] place-items-center px-4 py-12">
       {card}
     </main>
   );

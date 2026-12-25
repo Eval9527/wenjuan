@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import EditorLoading from '@/app/editor/[surveyId]/loading';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { EditorShell, type EditorPersistenceState, type EditorPublishState } from '@/components/editor/EditorShell';
 import { createEmptySurvey } from '@/features/survey-schema/factories';
 import { surveyDocumentSchema, type SurveyDocument } from '@/features/survey-schema/schema';
@@ -103,7 +104,7 @@ export function EditorWorkspace({
     return (
       <main
         style={{
-          minHeight: '100vh',
+          flex: 1,
           display: 'grid',
           placeItems: 'center',
           padding: 24,
@@ -174,14 +175,23 @@ function WorkspaceEditor({
   const publishedVersionRef = useRef<number | null>(published?.version ?? null);
   const publishReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const router = useContext(AppRouterContext);
 
   const returnToPreviousPageOrHome = useCallback(() => {
     if (isLeavingRef.current) return;
     const referrer = document.referrer ? new URL(document.referrer) : null;
     const fromSurveys = referrer?.origin === window.location.origin && referrer.pathname === '/surveys';
+    const target = fromSurveys ? '/surveys' : '/';
     isLeavingRef.current = true;
-    window.location.replace(fromSurveys ? '/surveys' : '/');
-  }, []);
+    if (router) {
+      startTransition(() => {
+        router.replace(target);
+        router.refresh();
+      });
+      return;
+    }
+    window.location.replace(target);
+  }, [router]);
 
   useEffect(() => {
     return () => {

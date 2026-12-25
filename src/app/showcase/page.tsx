@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { SiteHeader } from '@/components/layout/SiteHeader';
 
 export const metadata: Metadata = {
   title: '项目功能展示',
@@ -88,8 +87,7 @@ const implementationNotes = [
 
 export default function ShowcasePage() {
   return (
-    <div className="min-h-screen bg-[#f5f4f0] text-[#161615]">
-      <SiteHeader active="showcase" />
+    <div className="flex-1 bg-[#f5f4f0] text-[#161615]">
       <main>
         <section className="border-b border-black/[0.06] bg-[#faf9f6]">
           <div className="mx-auto grid w-full max-w-[1120px] gap-10 px-4 py-10 md:px-8 md:py-14 lg:grid-cols-[0.88fr_1.12fr] lg:items-center">

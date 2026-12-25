@@ -176,7 +176,7 @@ export function PublishedSurveyPage({
     <main
       className="published-survey-stage"
       style={{
-        minHeight: '100vh',
+        flex: 1,
         padding: isCompact ? 0 : '36px 24px 64px',
         background: 'var(--page-bg)',
         display: 'flex',
@@ -188,7 +188,7 @@ export function PublishedSurveyPage({
         className="editor-preview-frame published-survey-frame"
         style={{
           height: 'auto',
-          minHeight: isCompact ? '100vh' : 'auto',
+          minHeight: isCompact ? '100%' : 'auto',
           display: 'flex',
           flexDirection: 'column',
           gap: 16,

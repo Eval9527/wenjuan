@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { SiteHeader } from '@/components/layout/SiteHeader';
 import { HomeSurveyActions } from '@/components/home/HomeSurveyActions';
 import { SurveyStatusChips } from '@/components/surveys/SurveyStatusChips';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
@@ -323,8 +322,7 @@ export default function SurveysPage({
   searchParams?: Promise<{ status?: string; page?: string }>;
 }) {
   return (
-    <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
-      <SiteHeader active="surveys" />
+    <div className="flex-1 w-full bg-[#f5f4f0] text-[#161615]">
       <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
         <header className="rounded-2xl border border-black/[0.08] bg-white p-6 shadow-[0_1px_3px_rgba(20,20,19,0.04)] md:p-8">
           <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">

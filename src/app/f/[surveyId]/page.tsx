@@ -70,7 +70,7 @@ function FillSurveySkeleton() {
       aria-busy="true"
       aria-label="正在加载问卷"
       style={{
-        minHeight: '100vh',
+        flex: 1,
         padding: '36px 24px 64px',
         background: 'var(--page-bg)',
         display: 'flex',
@@ -131,7 +131,7 @@ async function FillSurveyContent({
     return (
       <main
         style={{
-          minHeight: '100vh',
+          flex: 1,
           display: 'grid',
           placeItems: 'center',
           padding: 24,
@@ -150,7 +150,7 @@ async function FillSurveyContent({
     return (
       <main
         style={{
-          minHeight: '100vh',
+          flex: 1,
           display: 'grid',
           placeItems: 'center',
           padding: 24,
@@ -169,7 +169,7 @@ async function FillSurveyContent({
     return (
       <main
         style={{
-          minHeight: '100vh',
+          flex: 1,
           display: 'grid',
           placeItems: 'center',
           padding: 24,

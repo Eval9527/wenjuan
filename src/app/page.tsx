@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { SiteHeader } from '@/components/layout/SiteHeader';
 import { HomeSurveyActions } from '@/components/home/HomeSurveyActions';
 import { SurveyStatusChips } from '@/components/surveys/SurveyStatusChips';
 import { HomeQuickGenerateForm } from '@/components/home/HomeQuickGenerateForm';
@@ -254,9 +253,7 @@ export default function HomePage({
   searchParams?: Promise<{ view?: string; status?: string }>;
 }) {
   return (
-    <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
-      <SiteHeader active="home" />
-
+    <div className="flex-1 w-full bg-[#f5f4f0] text-[#161615]">
       <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-10 px-4 py-8 md:px-8 md:py-12">
         {/* 顶部 AI 交互区：不依赖数据库，首包立即可交互 */}
         <section className="flex flex-col items-center justify-center gap-6 pt-4 pb-2 md:pt-8 md:pb-4">

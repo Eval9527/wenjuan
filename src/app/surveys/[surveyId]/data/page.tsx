@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { SiteHeader } from '@/components/layout/SiteHeader';
 import { SurveyAiInsightsPanel } from '@/components/surveys/SurveyAiInsightsPanel';
 import { SurveyDataToolbar, SurveyRecentResponsesTable } from '@/components/surveys/SurveyDataActions';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
@@ -443,8 +442,7 @@ export default function SurveyDataPage({
   params: Promise<{ surveyId: string }>;
 }) {
   return (
-    <div className="min-h-screen w-full bg-[#f5f4f0] text-[#161615]">
-      <SiteHeader active="surveys" />
+    <div className="flex-1 w-full bg-[#f5f4f0] text-[#161615]">
       <Suspense fallback={<SurveyDataSkeleton />}>
         <SurveyDataContent params={params} />
       </Suspense>

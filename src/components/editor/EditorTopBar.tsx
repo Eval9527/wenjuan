@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ShareQrModal } from '@/components/surveys/ShareQrModal';
 import { PreviewModeSwitch } from './PreviewModeSwitch';
 import { useEditorStore } from './editor-store-context';
@@ -83,6 +84,7 @@ export function EditorTopBar({
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const backRequestedRef = useRef(false);
+  const router = useContext(AppRouterContext);
   const isLocked = Boolean(publishState?.publishedVersion) || sampleReadOnly;
   const isEditingDisabled = isLocked || interactionLocked;
   const shouldConfirmLeave = !isLocked && (persistenceState?.status === 'saving' || persistenceState?.status === 'error');
@@ -130,6 +132,11 @@ export function EditorTopBar({
       return;
     }
 
+    if (router) {
+      router.replace('/');
+      return;
+    }
+
     window.location.replace('/');
   }
 
@@ -161,7 +168,12 @@ export function EditorTopBar({
         throw new Error(typeof payload?.error === 'string' ? payload.error : '复制问卷失败');
       }
 
-      window.location.href = `/editor/${payload.surveyId}`;
+      const target = `/editor/${payload.surveyId}`;
+      if (router) {
+        router.push(target);
+      } else {
+        window.location.href = target;
+      }
     } catch (error) {
       setCopyMessage(error instanceof Error ? error.message : '复制问卷失败');
       setTimeout(() => setCopyMessage(''), 3000);

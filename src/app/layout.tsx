@@ -2,6 +2,7 @@ import './globals.css';
 import type { Metadata } from 'next';
 import { ReactNode } from 'react';
 import { DemoModeBanner } from '@/components/demo/DemoModeBanner';
+import { SiteHeader } from '@/components/layout/SiteHeader';
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
 
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="zh-CN" suppressHydrationWarning>
       <body className="flex min-h-dvh flex-col" suppressHydrationWarning>
         <DemoModeBanner />
+        <SiteHeader />
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </body>
     </html>

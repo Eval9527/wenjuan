@@ -7,7 +7,7 @@ export default function EditorLoading() {
     <main
       aria-busy="true"
       aria-label="正在载入问卷编辑器"
-      className="h-dvh overflow-hidden bg-[#f7f6f3]"
+      className="flex-1 min-h-0 overflow-hidden bg-[#f7f6f3]"
       role="status"
     >
       <div aria-hidden="true" className="flex h-full animate-pulse flex-col motion-reduce:animate-none">

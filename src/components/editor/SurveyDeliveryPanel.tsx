@@ -1,6 +1,7 @@
 'use client';
 
 import { getBlockDisplayText, isQuestionBlock } from '@/features/block-library/definitions';
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { SurveyResponseRecord, SurveyResponseValue } from '@/features/persistence/contracts';
 import { useEditorStore } from './editor-store-context';
@@ -129,9 +130,9 @@ export function SurveyDeliveryPanel({
             <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[#667085]">填写链接</span>
             <code className="rounded-2xl bg-[#f8fafc] px-3 py-3 text-sm text-[#101828]">{fillPath}</code>
             <div className="flex flex-wrap gap-2">
-              <a className="ui-btn ui-btn-secondary" href={fillPath}>
+              <Link className="ui-btn ui-btn-secondary" href={fillPath}>
                 打开填写页
-              </a>
+              </Link>
               <button className="ui-btn ui-btn-ghost" onClick={handleCopy} type="button">
                 复制填写链接
               </button>

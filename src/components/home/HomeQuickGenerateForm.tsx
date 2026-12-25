@@ -1,6 +1,7 @@
 'use client';
 
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { type FormEvent, type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useShortcutModifier } from '@/hooks/useShortcutModifier';
 import { surveyTemplateCatalog, type SurveyTemplateKey } from '@/features/survey-schema/templates';
 
@@ -31,6 +32,7 @@ export function HomeQuickGenerateForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const router = useContext(AppRouterContext);
   const shortcutModifier = useShortcutModifier();
   const activeTemplate = templates[activeIndex % templates.length] ?? surveyTemplateCatalog[0];
 
@@ -75,12 +77,28 @@ export function HomeQuickGenerateForm() {
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    setIsSubmitting(true);
+
+    if (!router) {
+      return;
+    }
+
+    event.preventDefault();
+    const params = new URLSearchParams();
+    if (prompt.trim()) {
+      params.set('prompt', prompt.trim());
+    }
+    params.set('template', activeTemplate.key);
+    router.push(`/new?${params.toString()}`);
+  }
+
   return (
     <form
       action="/new"
       className="flex flex-col rounded-2xl border border-black/10 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.06)] transition-all duration-200 focus-within:border-[#4f46e5]/50 focus-within:ring-4 focus-within:ring-[#4f46e5]/10 hover:border-black/15"
       method="get"
-      onSubmit={() => setIsSubmitting(true)}
+      onSubmit={handleSubmit}
       ref={formRef}
     >
       <div className="flex items-start gap-3 px-4 pt-4 pb-2 md:px-5">
