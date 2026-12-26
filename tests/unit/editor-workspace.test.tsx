@@ -66,6 +66,22 @@ describe('server-rendered editor page', () => {
     });
   });
 
+  it('hydrates built-in templates lazily in memory for missing ids without writing to DB', async () => {
+    const page = await EditorPage({
+      params: Promise.resolve({ surveyId: 'wj-lazy01' }),
+      searchParams: Promise.resolve({ template: 'event-signup' })
+    });
+
+    expect(page.props.initialData).toMatchObject({
+      status: 'missing',
+      document: {
+        id: 'wj-lazy01',
+        title: '活动报名表'
+      }
+    });
+    expect(page.props.initialData.document.blocks).toHaveLength(3);
+  });
+
   it('shows a retry notice when the database is unavailable', async () => {
     setSqlPoolForTests({ query: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')) });
     render(await EditorPage({ params }));
@@ -545,5 +561,24 @@ describe('EditorWorkspace', () => {
     expect(screen.getByLabelText('问卷标题')).toBeDisabled();
     expect(screen.queryByText('发布与答卷')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '刷新答卷' })).not.toBeInTheDocument();
+  });
+
+  it('surfaces demo quota error messages on lazy first save', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: '演示站创建问卷数量已达上限，可以复制项目到本地继续使用。',
+          code: 'SURVEY_CREATE_LIMIT'
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    render(<EditorWorkspace surveyId="wj-quota1" initialData={{ status: 'missing' }} />);
+    fireEvent.click(screen.getByRole('button', { name: '保存问卷' }));
+
+    expect(
+      (await screen.findAllByText('演示站创建问卷数量已达上限，可以复制项目到本地继续使用。')).length
+    ).toBeGreaterThan(0);
   });
 });

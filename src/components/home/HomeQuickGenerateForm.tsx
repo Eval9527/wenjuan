@@ -4,7 +4,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { type FormEvent, type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useShortcutModifier } from '@/hooks/useShortcutModifier';
 import { surveyTemplateCatalog, type SurveyTemplateKey } from '@/features/survey-schema/templates';
-import { createSurveyFromHome } from './HomeTemplateLinks';
+import { buildLazyEditorHref } from './HomeTemplateLinks';
 
 const PLACEHOLDER_ROTATION_MS = 3200;
 const HOME_PLACEHOLDER_ORDER: SurveyTemplateKey[] = [
@@ -78,7 +78,7 @@ export function HomeQuickGenerateForm() {
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     if (isSubmitting) {
       event.preventDefault();
       return;
@@ -90,7 +90,7 @@ export function HomeQuickGenerateForm() {
     }
 
     event.preventDefault();
-    router.push(await createSurveyFromHome(activeTemplate.key, prompt.trim()));
+    router.push(buildLazyEditorHref(activeTemplate.key, prompt.trim()));
   }
 
   return (

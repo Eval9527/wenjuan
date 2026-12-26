@@ -4,17 +4,14 @@ import { EditorWorkspace } from '@/components/editor/EditorWorkspace';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { getPageSurveyScope, getSurveyWorkspaceInScope } from '@/features/demo-mode/access';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { createEmptySurvey } from '@/features/survey-schema/factories';
 import { surveyDocumentSchema } from '@/features/survey-schema/schema';
+import { createSurveyFromTemplate } from '@/features/survey-schema/templates';
 
 // React shares this promise between metadata and the page only within the request.
 const loadEditorPageState = cache(async (surveyId: string) => {
   try {
     const workspace = await getSurveyWorkspaceInScope(surveyId, await getPageSurveyScope());
-    if (workspace.status === 'forbidden') return workspace;
-    if (workspace.status === 'missing') {
-      return { ...workspace, document: createEmptySurvey({ id: surveyId }) };
-    }
+    if (workspace.status === 'forbidden' || workspace.status === 'missing') return workspace;
 
     return {
       ...workspace,
@@ -74,9 +71,20 @@ export default async function EditorPage({
   const initialTemplateKey =
     typeof resolvedSearchParams.template === 'string' ? resolvedSearchParams.template.trim() : undefined;
 
+  const hydratedWorkspaceData =
+    initialWorkspaceData.status === 'missing'
+      ? {
+          ...initialWorkspaceData,
+          document: createSurveyFromTemplate({
+            id: surveyId,
+            template: initialAiPrompt ? undefined : initialTemplateKey
+          })
+        }
+      : initialWorkspaceData;
+
   return (
     <EditorWorkspace
-      initialData={initialWorkspaceData}
+      initialData={hydratedWorkspaceData}
       key={surveyId}
       initialAiPrompt={initialAiPrompt || undefined}
       initialTemplateKey={initialTemplateKey || undefined}

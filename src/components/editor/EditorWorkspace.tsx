@@ -13,6 +13,13 @@ const AUTOSAVE_DELAY = 2500;
 const PUBLISH_SUCCESS_RETURN_DELAY = 500;
 const TOAST_DURATION = 2200;
 
+class UserFacingSaveError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UserFacingSaveError';
+  }
+}
+
 function createPublishState(publishedVersion: number | null, hasUnpublishedChanges = false): EditorPublishState {
   if (!publishedVersion) {
     return {
@@ -172,7 +179,7 @@ function WorkspaceEditor({
   const latestSurveyRef = useRef(initialSurvey);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedVersionRef = useRef(ready?.version ?? null);
-  const inFlightSavePromiseRef = useRef<Promise<boolean> | null>(null);
+  const inFlightSavePromiseRef = useRef<Promise<{ ok: boolean; errorMessage: string }> | null>(null);
   const publishingRef = useRef(false);
   const publishedVersionRef = useRef<number | null>(published?.version ?? null);
   const publishReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,10 +229,10 @@ function WorkspaceEditor({
   }, []);
 
   const saveLatestSurvey = useCallback(() => {
-    if (publishedVersionRef.current || isSampleReadOnly) return Promise.resolve(false);
+    if (publishedVersionRef.current || isSampleReadOnly) return Promise.resolve({ ok: false, errorMessage: '' });
     if (inFlightSavePromiseRef.current) return inFlightSavePromiseRef.current;
 
-    async function savePendingChanges() {
+    async function savePendingChanges(): Promise<{ ok: boolean; errorMessage: string }> {
       try {
         // Compare immutable documents because undo followed by a new edit can reuse a version.
         let survey: SurveyDocument;
@@ -240,16 +247,29 @@ function WorkspaceEditor({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ document: survey })
           });
-          if (!response.ok) throw new Error('Survey save failed');
+          if (!response.ok) {
+            const payload = await response.json().catch(() => null);
+            const serverMessage =
+              response.status === 429 || response.status === 403 || response.status === 409
+                ? typeof payload?.error === 'string' && payload.error.trim()
+                  ? payload.error.trim()
+                  : ''
+                : '';
+            if (serverMessage) {
+              throw new UserFacingSaveError(serverMessage);
+            }
+            throw new Error('Survey save failed');
+          }
           lastSavedVersionRef.current = survey.meta.version;
         } while (survey !== latestSurveyRef.current);
 
         setPersistenceState({ status: 'saved', message: `已保存 v${survey.meta.version}` });
-        return true;
-      } catch {
+        return { ok: true, errorMessage: '' };
+      } catch (error) {
+        const userMessage = error instanceof UserFacingSaveError ? error.message : '';
         lastSavedVersionRef.current = null;
-        setPersistenceState({ status: 'error', message: '保存失败，请稍后重试' });
-        return false;
+        setPersistenceState({ status: 'error', message: userMessage || '保存失败，请稍后重试' });
+        return { ok: false, errorMessage: userMessage };
       }
     }
 
@@ -287,9 +307,9 @@ function WorkspaceEditor({
     if (publishingRef.current || publishedVersionRef.current || isSampleReadOnly) return;
     setPersistenceState({ status: 'saving', message: `正在保存 v${latestSurveyRef.current.meta.version}...` });
     showToast('正在保存草稿...');
-    const saved = await saveLatestSurvey();
+    const result = await saveLatestSurvey();
     if (!publishingRef.current) {
-      showToast(saved ? `草稿已保存 v${lastSavedVersionRef.current}` : '保存失败，请稍后重试');
+      showToast(result.ok ? `草稿已保存 v${lastSavedVersionRef.current}` : result.errorMessage || '保存失败，请稍后重试');
     }
   }, [isSampleReadOnly, saveLatestSurvey, showToast]);
 
@@ -315,8 +335,13 @@ function WorkspaceEditor({
         inFlightSavePromiseRef.current !== null ||
         saveTimerRef.current !== null ||
         lastSavedVersionRef.current !== latestSurveyRef.current.meta.version;
-      if (needsSave && !(await saveLatestSurvey())) {
-        throw new Error('Survey save failed');
+      if (needsSave) {
+        const saveResult = await saveLatestSurvey();
+        if (!saveResult.ok) {
+          throw saveResult.errorMessage
+            ? new UserFacingSaveError(saveResult.errorMessage)
+            : new Error('Survey save failed');
+        }
       }
 
       const response = await fetch(`/api/surveys/${surveyId}/publish`, {
@@ -341,12 +366,13 @@ function WorkspaceEditor({
       }
       publishReturnTimerRef.current = setTimeout(returnToPreviousPageOrHome, PUBLISH_SUCCESS_RETURN_DELAY);
     } catch (error) {
+      const errorMessage = error instanceof UserFacingSaveError ? error.message : '发布失败，请稍后重试';
       setPublishState((current) => ({
         ...current,
         status: 'error',
-        message: error instanceof Error ? '发布失败，请稍后重试' : '发布失败'
+        message: errorMessage
       }));
-      showToast('发布失败，请稍后重试');
+      showToast(errorMessage);
     } finally {
       publishingRef.current = false;
     }

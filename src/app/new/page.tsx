@@ -2,17 +2,12 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { DatabaseUnavailableNotice } from '@/components/system/DatabaseUnavailableNotice';
 import { getPageSurveyScope, getScopeOwnerVisitorId } from '@/features/demo-mode/access';
-import { getIpHash } from '@/features/demo-mode/ip';
 import {
   assertSurveyCreateQuota,
   DemoQuotaExceededError,
-  getDemoUsageStore,
-  recordSurveyCreateUsage
+  getDemoUsageStore
 } from '@/features/demo-mode/quota';
 import { isDatabaseUnavailableError } from '@/features/persistence/errors';
-import { saveSurveyDraft } from '@/features/persistence/repository';
-import { createSurveyFromTemplate } from '@/features/survey-schema/templates';
-
 
 export const metadata: Metadata = {
   title: '新建问卷',
@@ -48,11 +43,9 @@ export default async function NewSurveyPage({
   const surveyId = createSurveyId();
   const prompt = typeof resolvedSearchParams?.prompt === 'string' ? resolvedSearchParams.prompt.trim() : '';
   const template = typeof resolvedSearchParams?.template === 'string' ? resolvedSearchParams.template.trim() : undefined;
-  const document = createSurveyFromTemplate({
-    id: surveyId,
-    template: prompt ? undefined : template
-  });
 
+  // Lazy creation: do not insert an empty draft before the user makes a real edit.
+  // In demo mode, still preflight cookie & quota so capped visitors see feedback upfront.
   try {
     const scope = await getPageSurveyScope();
     const ownerVisitorId = getScopeOwnerVisitorId(scope);
@@ -70,23 +63,6 @@ export default async function NewSurveyPage({
 
     if (ownerVisitorId) {
       await assertSurveyCreateQuota({ store: getDemoUsageStore(), visitorId: ownerVisitorId });
-    }
-
-    await saveSurveyDraft({
-      surveyId,
-      version: document.meta.version,
-      document,
-      ownerVisitorId
-    });
-
-    if (ownerVisitorId) {
-      const { headers } = await import('next/headers');
-      await recordSurveyCreateUsage({
-        store: getDemoUsageStore(),
-        visitorId: ownerVisitorId,
-        ipHash: await getIpHash(new Request('http://wenjuan.local', { headers: await headers() })),
-        surveyId
-      });
     }
   } catch (error) {
     if (error instanceof DemoQuotaExceededError) {

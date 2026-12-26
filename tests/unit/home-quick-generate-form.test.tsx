@@ -24,53 +24,29 @@ describe('HomeQuickGenerateForm', () => {
   });
 
   it.each([
-    ['  需要 a&b  ', {}, `/editor/wj-12345678?aiPrompt=${encodeURIComponent('需要 a&b')}`],
-    ['  ', { template: 'worker-sleep' }, '/editor/wj-12345678']
-  ] as const)('creates a survey directly from the form with prompt "%s"', async (prompt, body, href) => {
-    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ surveyId: 'wj-12345678' }));
+    ['  需要 a&b  ', `/editor/wj-12345678?aiPrompt=${encodeURIComponent('需要 a&b')}`],
+    ['  ', '/editor/wj-12345678?template=worker-sleep']
+  ] as const)('navigates directly to a lazy editor route from the form with prompt "%s" without eager POST', (prompt, href) => {
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue('12345678-1234-4123-8123-1234567890ab');
+    const request = vi.spyOn(globalThis, 'fetch');
     const router = renderWithRouter(<HomeQuickGenerateForm />);
     fireEvent.change(screen.getByLabelText('问卷生成需求'), { target: { value: prompt } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '生成问卷' }));
-    });
+    fireEvent.click(screen.getByRole('button', { name: '生成问卷' }));
 
-    expect(request).toHaveBeenCalledExactlyOnceWith('/api/surveys', expect.objectContaining({
-      method: 'POST', body: JSON.stringify(body)
-    }));
+    expect(request).not.toHaveBeenCalled();
     expect(router.push).toHaveBeenCalledExactlyOnceWith(href);
   });
 
-  it('opens the created template directly and ignores repeat clicks', async () => {
-    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ surveyId: 'wj-12345678' }));
+  it('opens a lazy template editor route directly without eager POST and ignores repeat clicks', () => {
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue('12345678-1234-4123-8123-1234567890ab');
+    const request = vi.spyOn(globalThis, 'fetch');
     const router = renderWithRouter(<HomeTemplateLinks templates={[{ key: 'event-signup', title: '活动' }]} />);
     const link = screen.getByRole('link', { name: '活动' });
     fireEvent.click(link);
-    await act(async () => {
-      fireEvent.click(link);
-    });
-    expect(request).toHaveBeenCalledExactlyOnceWith('/api/surveys', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ template: 'event-signup' })
-    }));
-    expect(router.push).toHaveBeenCalledExactlyOnceWith('/editor/wj-12345678');
-  });
+    fireEvent.click(link);
 
-  it('preserves the prompt and template when creation falls back to /new', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 429 }));
-    const router = renderWithRouter(<HomeQuickGenerateForm />);
-    fireEvent.change(screen.getByLabelText('问卷生成需求'), { target: { value: '  a & b  ' } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '生成问卷' }));
-    });
-    expect(router.push).toHaveBeenCalledExactlyOnceWith('/new?prompt=a+%26+b&template=worker-sleep');
-  });
-
-  it('falls back to the original template link on network failure', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
-    const router = renderWithRouter(<HomeTemplateLinks templates={[{ key: 'event-signup', title: '活动' }]} />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('link', { name: '活动' }));
-    });
-    expect(router.push).toHaveBeenCalledExactlyOnceWith('/new?template=event-signup');
+    expect(request).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledExactlyOnceWith('/editor/wj-12345678?template=event-signup');
   });
 
   it('cycles placeholders and keeps the empty-submit template id in sync', async () => {
